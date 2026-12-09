@@ -1,5 +1,7 @@
 # OmicsMechanism — research-use interpretation platform (working title)
 
+> Moved on 2026-12-09 from `kimtk94/Codex` (`products/omicsmechanism`, branch `product/omicsmechanism-ai`) with its full commit history. Paths inside `evidence/` written before that date still refer to the old location.
+
 Status: synthetic technical core tested (OMA-01 to OMA-03). No real-data scientific validation, production deployment, or commercial license clearance yet.
 
 ## Product objective

@@ -150,7 +150,7 @@ export default function NewJob({ user }: { user: string }) {
         <h2 style={{ marginTop: 0 }}>1. 파일 올리기</h2>
         <p className="muted">
           count table: 첫 열은 유전자 ID(HGNC symbol, Ensembl, Entrez 모두 가능), 나머지 열은 샘플별 raw integer count입니다. TPM/FPKM은 받지 않습니다.
-          샘플 정보: <code>sample_id</code> 열과 그룹·성별·배치·환자 같은 설계 열. 예시: <a href="/templates/counts_example.tsv">counts</a>, <a href="/templates/samples_example.tsv">samples</a>
+          샘플 정보: <code>sample_id</code> 열과 그룹·성별·배치·환자 같은 설계 열. 예시: <a href="/templates/counts_example.tsv">counts</a>, <a href="/templates/samples_example.tsv">samples</a>. 시험용 공개 데이터(GSE147507, NHBE 세포 SARS-CoV-2 감염 3 vs 3): <a href="/demo/GSE147507_NHBE_counts.tsv">counts</a>, <a href="/demo/GSE147507_NHBE_samples.tsv">samples</a>
         </p>
         <div className="row">
           <div><label>Count table (.tsv/.csv)</label><input type="file" accept=".tsv,.csv,.txt,.gz" onChange={(e) => onCounts(e.target.files?.[0] ?? null)} /></div>

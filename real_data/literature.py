@@ -199,6 +199,8 @@ def retrieved():
 
 def to_tsv(df, path):
     out = df.copy()
+    for c in [c for c in out.columns if c.startswith("papers_")]:
+        out[c] = pd.to_numeric(out[c], errors="coerce").astype("Int64")
     out["articles"] = out["articles"].map(lambda a: " | ".join(f"PMID:{x['pmid']} ({x['year']}, {x['journal']}) {x['title']}" for x in a)
                                           if isinstance(a, list) else "")
     out.to_csv(path, sep="\t", index=False)

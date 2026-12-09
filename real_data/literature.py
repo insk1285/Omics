@@ -8,8 +8,11 @@ For each tagged gene (top up/down DEGs and predicted upstream regulators):
   articles that mention both the gene and the context entity, the relation types PubTator3
   extracted between them (associate, stimulate, inhibit, ...), and the top 3 articles;
 * the three diseases most often linked to the gene by PubTator3 relation extraction;
-* a tag: "well studied in context" (>= 20 co-mention articles), "reported in context" (1-19),
-  "not yet reported in context" (0); and "understudied" when the gene has < 50 articles overall.
+* a tag: "relation reported in context" when PubTator3 extracted a gene-context relation from
+  >= 3 articles (a statement about the two, as in IPA findings), "co-mentioned only" when they
+  appear in the same articles without an extracted relation (often gene lists in omics papers,
+  since PubTator3 also indexes PMC full text), "not yet reported in context" (0 articles); and
+  "understudied" when the gene has < 50 articles overall.
 
 Counts are co-mentions found by text mining. They say how much has been written, not whether the
 finding is true or causal. The API is rate-limited (<= 3 requests/s, per NCBI guidance), cached
@@ -30,7 +33,7 @@ import pandas as pd
 
 API = "https://www.ncbi.nlm.nih.gov/research/pubtator3-api"
 UA = "OmicsMechanism-workflow/0.1 (research use)"
-WELL, UNDERSTUDIED = 20, 50
+REL_MIN, UNDERSTUDIED = 3, 50
 MAX_CONTEXTS = 3
 
 
@@ -127,12 +130,12 @@ class PubTator:
         return out[:n]
 
 
-def tag(r_ctx):
-    if r_ctx is None:
+def tag(n_ctx, rel_pubs):
+    if n_ctx is None:
         return ""
-    if r_ctx >= WELL:
-        return "well studied in context"
-    return "reported in context" if r_ctx > 0 else "not yet reported in context"
+    if rel_pubs >= REL_MIN:
+        return "relation reported in context"
+    return "co-mentioned only" if n_ctx > 0 else "not yet reported in context"
 
 
 def tag_genes(genes, entrez, contexts, client, workers=4):
@@ -149,17 +152,19 @@ def tag_genes(genes, entrez, contexts, client, workers=4):
             total, arts = client.search(ent)
             row["papers_total"] = total
             row["top_diseases"] = "; ".join(f"{d} ({n})" for d, n in client.top_diseases(ent))
-            best = None
+            best, rel_best = None, 0
             for c in ctx:
                 n, a = client.search(f"{ent} AND {c['query']}")
                 rel = client.relations(ent, c["query"])
                 row[f"papers_{c['term']}"] = n
                 row[f"relations_{c['term']}"] = ", ".join(f"{t} ({k})" for t, k in sorted(rel, key=lambda x: -x[1]))
                 best = n if best is None else max(best, n)
+                rel_best = max(rel_best, sum(k for _, k in rel))
                 if n and not row.get("articles"):
                     arts = a
             row["papers_context"] = best
-            row["tag"] = tag(best)
+            row["relation_papers_context"] = rel_best if ctx else None
+            row["tag"] = tag(best, rel_best)
             row["understudied"] = total < UNDERSTUDIED
             row["articles"] = arts
             row["status"] = "ok"

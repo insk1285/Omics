@@ -458,17 +458,18 @@ def fig_literature(lit, contexts, out):
     x = ok["log2FC"].astype(float)
     under = ok["understudied"].astype(bool)
     col = np.where(x > 0, UP, DOWN)
+    rel = (ok["tag"] == "relation reported in context").to_numpy()
     ax.scatter(x[~under], y[~under], c=col[~under], s=46, edgecolor="k", linewidth=0.3)
     ax.scatter(x[under], y[under], facecolor="none", edgecolor=col[under], s=60, linewidth=1.4)
+    if use_ctx and rel.any():
+        ax.scatter(x[rel], y[rel], facecolor="none", edgecolor="k", s=150, linewidth=1.0)
     texts = [ax.text(a, b, g, fontsize=7) for a, b, g in zip(x, y, ok["gene"])]
     adjust_text(texts, ax=ax, arrowprops=dict(arrowstyle="-", color="0.5", lw=0.4))
     ax.axvline(0, c="k", lw=0.5)
     if use_ctx:
         ax.axhline(np.log10(1 + 1), c="0.6", ls=":", lw=0.7)
-        ax.axhline(np.log10(literature.WELL + 1), c="0.6", ls="--", lw=0.7)
         lbl = " or ".join(c["name"] for c in contexts)
         ax.set_ylabel(f"Articles co-mentioning the gene and {lbl}\n(log10, PubTator3)")
-        ax.text(ax.get_xlim()[1], np.log10(literature.WELL + 1), " well studied ", ha="right", va="bottom", fontsize=7, color="0.4")
         ax.text(ax.get_xlim()[1], 0.02, " not yet reported ", ha="right", va="bottom", fontsize=7, color="0.4")
     else:
         ax.set_ylabel("Articles mentioning the gene (log10, PubTator3)")
@@ -476,7 +477,8 @@ def fig_literature(lit, contexts, out):
     from matplotlib.lines import Line2D
     ax.legend(handles=[Line2D([], [], marker="o", ls="", mfc=UP, mec="k", label="up"),
                        Line2D([], [], marker="o", ls="", mfc=DOWN, mec="k", label="down"),
-                       Line2D([], [], marker="o", ls="", mfc="none", mec="0.3", mew=1.4, label="understudied\n(< 50 articles overall)")],
+                       Line2D([], [], marker="o", ls="", mfc="none", mec="0.3", mew=1.4, label="understudied\n(< 50 articles overall)"),
+                       Line2D([], [], marker="o", ls="", mfc="none", mec="k", ms=12, label="relation with the context\nextracted from ≥ 3 articles")],
               fontsize=8, loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False)
     ax.set_title("Literature context of the top DEGs: genes near the bottom are changed here but rarely described in this context",
                  fontsize=10, loc="left")
@@ -604,7 +606,8 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
             ctxs = ", ".join(f"{c['term']} (PubTator3 {c['concept']} {c['query']})" for c in ctx) or "none given (article counts are overall)"
             lit_items = [
                 (f"06_{cid}_literature", f"Literature tagging (PubTator3, retrieved {lit_info['retrieved']}) of the top 25 up and 25 down DEGs and the "
-                                         f"predicted upstream regulators. Context: {ctxs}. Hollow points: fewer than 50 articles overall. "
+                                         f"predicted upstream regulators. Context: {ctxs}. Hollow points: fewer than 50 articles overall; ringed points: PubTator3 extracted a "
+                                         "relation between the gene and the context from ≥3 articles (others are co-mentions, often gene lists in full text). "
                                          "Counts are text-mined co-mentions: they show how much has been written, not whether the link is true."),
                 ("__html__", lit_table_html(lit, ctx))]
 

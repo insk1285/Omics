@@ -342,7 +342,8 @@ class TestLiterature(unittest.TestCase):
         r = df.set_index("gene")
         self.assertEqual(r.loc["IFIT1", "pubtator_entity"], "@GENE_IFIT1")   # matched on the Entrez ID, not the first hit
         self.assertEqual(r.loc["IFIT1", "papers_COVID-19"], 7)
-        self.assertEqual(r.loc["IFIT1", "tag"], "reported in context")
+        self.assertEqual(r.loc["IFIT1", "tag"], "co-mentioned only")   # relation in 2 articles < 3
+        self.assertEqual(r.loc["IFIT1", "relation_papers_context"], 2)
         self.assertEqual(r.loc["RARE", "tag"], "not yet reported in context")
         self.assertTrue(r.loc["RARE", "understudied"])
         self.assertEqual(r.loc["NOPE", "status"], "gene not found in PubTator3")

@@ -41,9 +41,11 @@ export async function readBlobBuffer(path: string): Promise<Buffer | null> {
 }
 
 /** Validates the contrast definitions sent by the browser before anything runs. */
-export function checkProject(p: unknown): { project: string; contrasts: Contrast[] } {
+export const CONTEXT_RE = /^[A-Za-z0-9 ,'_.()+-]{2,60}$/;
+
+export function checkProject(p: unknown): { project: string; contrasts: Contrast[]; literature: boolean; literature_context: string[] } {
   if (!p || typeof p !== "object") throw new Error("project missing");
-  const o = p as { project?: unknown; contrasts?: unknown };
+  const o = p as { project?: unknown; contrasts?: unknown; literature?: unknown; literature_context?: unknown };
   const name = String(o.project ?? "").trim();
   if (!SAFE.test(name)) throw new Error("project name: 1-80 letters, digits, spaces or _.-()+");
   if (!Array.isArray(o.contrasts) || o.contrasts.length < 1 || o.contrasts.length > 12) throw new Error("1 to 12 contrasts");
@@ -60,5 +62,7 @@ export function checkProject(p: unknown): { project: string; contrasts: Contrast
     return { id: c.id, factor: c.factor, numerator: c.numerator, denominator: c.denominator, covariates,
              paired_by: c.paired_by && SAFE.test(c.paired_by) ? c.paired_by : null, filter };
   });
-  return { project: name, contrasts };
+  const ctx = Array.isArray(o.literature_context) ? o.literature_context.map((x) => String(x).trim()) : [];
+  if (ctx.length > 3 || ctx.some((x) => !CONTEXT_RE.test(x))) throw new Error("literature keywords: up to 3, 2-60 English letters, digits or ,'_.()+-");
+  return { project: name, contrasts, literature: o.literature !== false, literature_context: ctx };
 }

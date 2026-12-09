@@ -27,6 +27,10 @@ export default function NewJob({ user }: { user: string }) {
   const [project, setProject] = useState("");
   const [contrasts, setContrasts] = useState<C[]>([]);
   const [consent, setConsent] = useState(false);
+  const [litOn, setLitOn] = useState(true);
+  const [litCtx, setLitCtx] = useState("");
+  const ctxTerms = litCtx.split(";").map((x) => x.trim()).filter(Boolean);
+  const ctxOk = ctxTerms.length <= 3 && ctxTerms.every((x) => /^[A-Za-z0-9 ,'_.()+-]{2,60}$/.test(x));
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -98,7 +102,7 @@ export default function NewJob({ user }: { user: string }) {
     return rows.filter((r) => r[c.factor] === level && (!c.fcol || !c.fvals.length || c.fvals.includes(r[c.fcol]))).length;
   }
 
-  const ready = counts && samplesFile && rows.length && contrasts.length && consent && SAFE.test(project) &&
+  const ready = counts && samplesFile && rows.length && contrasts.length && consent && SAFE.test(project) && (!litOn || ctxOk) &&
     !checks.some((x) => x.level === "err") &&
     contrasts.every((c) => c.numerator && c.denominator && c.numerator !== c.denominator && SAFE.test(c.id) &&
       groupSize(c, c.numerator) >= 2 && groupSize(c, c.denominator) >= 2);
@@ -121,6 +125,8 @@ export default function NewJob({ user }: { user: string }) {
         id, countsName, samplesName, consent,
         project: {
           project,
+          literature: litOn,
+          literature_context: litOn ? ctxTerms : [],
           contrasts: contrasts.map((c) => ({
             id: c.id, factor: c.factor, numerator: c.numerator, denominator: c.denominator,
             covariates: c.covariates, paired_by: c.paired_by || null,
@@ -170,6 +176,17 @@ export default function NewJob({ user }: { user: string }) {
           <h2 style={{ marginTop: 0 }}>2. 비교 설정</h2>
           <label>프로젝트 이름</label>
           <input type="text" value={project} onChange={(e) => setProject(e.target.value)} placeholder="예: Treated vs Control 2026" />
+          <label style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={litOn} onChange={(e) => setLitOn(e.target.checked)} /> 유전자 논문 태깅 (PubTator3)
+          </label>
+          {litOn && (
+            <>
+              <input type="text" value={litCtx} onChange={(e) => setLitCtx(e.target.value)}
+                placeholder="문헌 맥락 키워드 (영어, ;로 구분, 최대 3개). 예: COVID-19; lung" />
+              {!ctxOk && <p className="err">키워드는 영어 2–60자, 최대 3개입니다.</p>}
+              <p className="muted">상위 DEG와 예측된 upstream regulator의 유전자 기호, 그리고 이 키워드가 NCBI PubTator3 검색에 전송됩니다. 발현값과 샘플 정보는 전송되지 않습니다.</p>
+            </>
+          )}
           {contrasts.map((c, i) => (
             <div key={i} className="card">
               <div className="row">

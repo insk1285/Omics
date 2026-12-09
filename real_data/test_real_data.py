@@ -259,3 +259,107 @@ class TestPermutation(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestUpstream(unittest.TestCase):
+    def setUp(self):
+        import upstream
+        self.up = upstream
+        genes = [f"G{i}" for i in range(200)]
+        lfc = np.zeros(200)
+        lfc[:20] = 2.0      # G0-G19 up
+        lfc[20:30] = -2.0   # G20-G29 down
+        padj = np.where(lfc != 0, 1e-4, 0.5)
+        self.symt = pd.DataFrame(dict(gene_id=genes, log2fc=lfc, padj=padj))
+        rows = [("TFA", f"G{i}", 1.0) for i in range(10)] + [("TFA", f"G{i}", 1.0) for i in range(100, 110)]
+        rows += [("TFB", f"G{i}", -1.0) for i in range(20, 26)] + [("TFB", f"G{i}", 1.0) for i in range(110, 120)]
+        rows += [("TFC", f"G{i}", 1.0) for i in (0, 20, 1, 21)]
+        self.net = pd.DataFrame(rows, columns=["source", "target", "weight"])
+
+    def test_z_and_overlap(self):
+        from scipy import stats
+        r = self.up.upstream(self.symt, self.net).set_index("regulator")
+        # TFA: 10 DEG targets, all activating edges on up genes -> z = 10/sqrt(10)
+        self.assertAlmostEqual(r.loc["TFA", "activation_z"], 10 / np.sqrt(10))
+        self.assertEqual(r.loc["TFA", "state"], "Activated")
+        self.assertAlmostEqual(r.loc["TFA", "overlap_p"], stats.hypergeom.sf(9, 200, 20, 30))
+        # TFB: repressing edges on down genes -> predicted activated
+        self.assertAlmostEqual(r.loc["TFB", "activation_z"], 6 / np.sqrt(6))
+        # TFC: 2 consistent, 2 inconsistent -> z = 0, no state
+        self.assertEqual(r.loc["TFC", "activation_z"], 0)
+        self.assertEqual(r.loc["TFC", "state"], "")
+        self.assertTrue((r["overlap_q"] >= r["overlap_p"]).all())
+
+    def test_bias_correction(self):
+        r = self.up.upstream(self.symt, self.net).set_index("regulator")
+        p_up = 20 / 30
+        mu = 2 * p_up - 1
+        exp = (10 * (1 - mu)) / np.sqrt(10 * (1 - mu ** 2))
+        self.assertAlmostEqual(r.loc["TFA", "z_bias_corrected"], exp)
+
+    def test_edge_pin(self):
+        rows = [("A", "B", "1", "0"), ("A", "C", "0", "1")]
+        self.assertEqual(self.up.edges_digest(rows), self.up.edges_digest(sorted(rows)))
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / self.up.COLLECTRI_FILE).write_text("source_genesymbol\ttarget_genesymbol\tconsensus_stimulation\tconsensus_inhibition\nA\tB\t1\t0\n")
+            with self.assertRaises(RuntimeError):
+                self.up.load_collectri(d, {"A", "B"})
+
+
+class TestLiterature(unittest.TestCase):
+    def fake(self, url):
+        import urllib.parse
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+        self.urls.append(url)
+        if "/entity/autocomplete/" in url:
+            if q["concept"][0] == "gene":
+                s = q["query"][0]
+                if s == "NOPE":
+                    return []
+                return [dict(_id=f"@GENE_{s}X", db_id="999", name=s + "X"), dict(_id=f"@GENE_{s}", db_id=f"1{len(s)}", name=s)]
+            if q["concept"][0] == "disease" and q["query"][0] == "COVID-19":
+                return [dict(_id="@DISEASE_COVID_19", name="COVID-19", match="Matched on name <m>COVID-19</m>")]
+            return []
+        if "/search/" in url:
+            text = q["text"][0]
+            n = 0 if "RARE" in text and "AND" in text else 7 if "AND" in text else 30 if "RARE" in text else 500
+            return dict(count=n, results=[dict(pmid=1, title="t", journal="J", date="2024-01-01")] if n else [])
+        if "/relations" in url:
+            if q.get("e2") == ["DISEASE"]:
+                return [dict(type="associate", source="@DISEASE_Flu", target="@GENE_X", publications=3)]
+            return [dict(type="stimulate", source="a", target="b", publications=2)]
+        raise AssertionError(url)
+
+    def test_tagging(self):
+        import literature
+        self.urls = []
+        c = literature.PubTator(rate=1000, opener=self.fake)
+        genes = pd.DataFrame(dict(gene=["IFIT1", "RARE", "NOPE"], role="DEG up", log2FC=[3.0, 2.0, 1.0], padj=[1e-5] * 3))
+        entrez = {"IFIT1": "15", "RARE": "14", "NOPE": "14"}
+        df, ctx = literature.tag_genes(genes, entrez, ["COVID-19", "lung"], c)
+        self.assertEqual(ctx[0]["query"], "@DISEASE_COVID_19")
+        self.assertEqual(ctx[1]["concept"], "text")
+        r = df.set_index("gene")
+        self.assertEqual(r.loc["IFIT1", "pubtator_entity"], "@GENE_IFIT1")   # matched on the Entrez ID, not the first hit
+        self.assertEqual(r.loc["IFIT1", "papers_COVID-19"], 7)
+        self.assertEqual(r.loc["IFIT1", "tag"], "reported in context")
+        self.assertEqual(r.loc["RARE", "tag"], "not yet reported in context")
+        self.assertTrue(r.loc["RARE", "understudied"])
+        self.assertEqual(r.loc["NOPE", "status"], "gene not found in PubTator3")
+        n = len(self.urls)
+        literature.tag_genes(genes, entrez, ["COVID-19", "lung"], c)   # second pass served from cache
+        self.assertEqual(len(self.urls), n)
+
+    def test_failure_is_recorded(self):
+        import literature
+        import urllib.error
+
+        def broken(url):
+            raise urllib.error.URLError("offline")
+        c = literature.PubTator(rate=1000, opener=broken)
+        literature.time.sleep, orig = (lambda s: None), literature.time.sleep
+        try:
+            df, _ = literature.tag_genes(pd.DataFrame(dict(gene=["A"], role="DEG up", log2FC=[1.0], padj=[0.01])), {}, [], c)
+        finally:
+            literature.time.sleep = orig
+        self.assertTrue(df.loc[0, "status"].startswith("lookup failed"))

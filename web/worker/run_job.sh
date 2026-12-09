@@ -14,12 +14,14 @@ mkdir -p /vercel/refs && cd /vercel/refs || fail "refs dir"
 while read -r name sha url; do
   [ -z "$name" ] && continue
   curl -sfL --retry 3 -o "$name" "$url" || fail "download $name"
-  echo "$sha  $name" | sha256sum -c --quiet - || fail "checksum mismatch $name"
+  # "-": the file is served in varying order, its content is checked by the analysis code (see upstream.py)
+  [ "$sha" = "-" ] || { echo "$sha  $name" | sha256sum -c --quiet - || fail "checksum mismatch $name"; }
 done < "$REPO/web/worker/refs.txt"
 status running "analysis"
 cd "$REPO" || fail "repo"
 /vercel/venv/bin/python -B real_data/standard_workflow.py --counts "$J/in/$(cat $J/in/counts_name)" --samples "$J/in/$(cat $J/in/samples_name)" \
-  --project "$J/in/project.json" --refs /vercel/refs --output "$J/out_parent/result" > "$J/run.log" 2>&1
+  --project "$J/in/project.json" --refs /vercel/refs --output "$J/out_parent/result" \
+  --literature-cache /vercel/pubtator_cache.json > "$J/run.log" 2>&1
 rc=$?
 if [ $rc -eq 0 ]; then
   cd "$J/out_parent" && /vercel/venv/bin/python -c "import shutil; shutil.make_archive('$J/results', 'zip', '.', 'result')" || fail "zip"

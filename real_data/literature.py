@@ -1,0 +1,198 @@
+"""Per-gene literature tagging from PubTator3 (NCBI), in the spirit of IPA's literature findings.
+
+For each tagged gene (top up/down DEGs and predicted upstream regulators):
+
+* the PubTator3 gene entity, matched on the HGNC Entrez ID (no fuzzy name matching);
+* total PubMed articles in which PubTator3 annotated the gene (all species, synonyms normalized);
+* for each context term from project.json ("literature_context", e.g. ["COVID-19", "lung"]):
+  articles that mention both the gene and the context entity, the relation types PubTator3
+  extracted between them (associate, stimulate, inhibit, ...), and the top 3 articles;
+* the three diseases most often linked to the gene by PubTator3 relation extraction;
+* a tag: "well studied in context" (>= 20 co-mention articles), "reported in context" (1-19),
+  "not yet reported in context" (0); and "understudied" when the gene has < 50 articles overall.
+
+Counts are co-mentions found by text mining. They say how much has been written, not whether the
+finding is true or causal. The API is rate-limited (<= 3 requests/s, per NCBI guidance), cached
+on disk, and the retrieval date is recorded. Network failures are reported per gene and never
+stop the analysis.
+"""
+import json
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pandas as pd
+
+API = "https://www.ncbi.nlm.nih.gov/research/pubtator3-api"
+UA = "OmicsMechanism-workflow/0.1 (research use)"
+WELL, UNDERSTUDIED = 20, 50
+MAX_CONTEXTS = 3
+
+
+class PubTator:
+    def __init__(self, cache=None, rate=3.0, timeout=25, opener=None):
+        self.cache_path = Path(cache) if cache else None
+        self.cache = json.loads(self.cache_path.read_text()) if self.cache_path and self.cache_path.exists() else {}
+        self.gap, self.timeout, self.last = 1.0 / rate, timeout, 0.0
+        self.opener = opener or self._http
+        self.calls = self.errors = 0
+
+    def _http(self, url):
+        req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def get(self, path, **params):
+        url = f"{API}{path}?" + urllib.parse.urlencode(params)
+        if url in self.cache:
+            return self.cache[url]
+        for attempt in range(4):
+            wait = self.last + self.gap - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            self.last = time.monotonic()
+            self.calls += 1
+            try:
+                data = self.opener(url)
+                self.cache[url] = data
+                return data
+            except urllib.error.HTTPError as e:
+                if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                    raise
+            except (urllib.error.URLError, TimeoutError):
+                if attempt == 3:
+                    raise
+            time.sleep(1.5 * 2 ** attempt)
+
+    def save(self):
+        if self.cache_path:
+            self.cache_path.write_text(json.dumps(self.cache))
+
+    # ---- entities
+    def gene_entity(self, symbol, entrez=None):
+        res = self.get("/entity/autocomplete/", query=symbol, concept="gene", limit=10) or []
+        for r in res:
+            if entrez and str(r.get("db_id")) == str(entrez):
+                return r["_id"]
+        for r in res:
+            if r.get("name", "").upper() == symbol.upper() and r["_id"] == f"@GENE_{symbol.upper()}":
+                return r["_id"]
+        return None
+
+    def context_entity(self, term):
+        """A context term becomes the best PubTator3 entity (disease, chemical, species, cell line), or stays free text."""
+        for concept in ("disease", "chemical", "species", "cell_line"):
+            try:
+                res = self.get("/entity/autocomplete/", query=term, concept=concept, limit=5) or []
+            except Exception:
+                continue
+            for r in res:
+                if r.get("name", "").lower() == term.lower() or term.lower() in r.get("match", "").lower().replace("<m>", "").replace("</m>", ""):
+                    return dict(term=term, query=r["_id"], name=r.get("name", term), concept=concept)
+        return dict(term=term, query=f'"{term}"', name=term, concept="text")
+
+    # ---- counts and articles
+    def search(self, text):
+        d = self.get("/search/", text=text, page=1) or {}
+        arts = [dict(pmid=str(a.get("pmid")), title=a.get("title", ""), journal=a.get("journal", ""),
+                     year=str(a.get("date", ""))[:4]) for a in d.get("results", [])[:3]]
+        return int(d.get("count", 0)), arts
+
+    def relations(self, e1, e2):
+        if not e2.startswith("@"):
+            return []
+        try:
+            d = self.get("/relations", e1=e1, e2=e2) or []
+        except urllib.error.HTTPError:
+            return []
+        return [(r["type"], int(r.get("publications", 0))) for r in d]
+
+    def top_diseases(self, e1, n=3):
+        try:
+            d = self.get("/relations", e1=e1, type="associate", e2="DISEASE") or []
+        except urllib.error.HTTPError:
+            return []
+        d = sorted(d, key=lambda r: -int(r.get("publications", 0)))
+        out = []
+        for r in d:
+            other = r["source"] if r["source"] != e1 else r["target"]
+            out.append((other.replace("@DISEASE_", "").replace("_", " "), int(r.get("publications", 0))))
+        return out[:n]
+
+
+def tag(r_ctx):
+    if r_ctx is None:
+        return ""
+    if r_ctx >= WELL:
+        return "well studied in context"
+    return "reported in context" if r_ctx > 0 else "not yet reported in context"
+
+
+def tag_genes(genes, entrez, contexts, client):
+    """genes: DataFrame with gene, role, log2FC, padj. Returns one row per gene and the resolved contexts."""
+    ctx = [client.context_entity(t) for t in contexts[:MAX_CONTEXTS]]
+    rows = []
+    for _, g in genes.iterrows():
+        row = dict(g)
+        try:
+            ent = client.gene_entity(g["gene"], entrez.get(g["gene"]))
+            row["pubtator_entity"] = ent or ""
+            if not ent:
+                row["status"] = "gene not found in PubTator3"
+                rows.append(row)
+                continue
+            total, arts = client.search(ent)
+            row["papers_total"] = total
+            row["top_diseases"] = "; ".join(f"{d} ({n})" for d, n in client.top_diseases(ent))
+            best = None
+            for c in ctx:
+                n, a = client.search(f"{ent} AND {c['query']}")
+                rel = client.relations(ent, c["query"])
+                row[f"papers_{c['term']}"] = n
+                row[f"relations_{c['term']}"] = ", ".join(f"{t} ({k})" for t, k in sorted(rel, key=lambda x: -x[1]))
+                best = n if best is None else max(best, n)
+                if n and not row.get("articles"):
+                    arts = a
+            row["papers_context"] = best
+            row["tag"] = tag(best)
+            row["understudied"] = total < UNDERSTUDIED
+            row["articles"] = arts
+            row["status"] = "ok"
+        except Exception as e:  # network or API failure: keep the gene, record why
+            row["status"] = f"lookup failed: {type(e).__name__}"
+            client.errors += 1
+        rows.append(row)
+    df = pd.DataFrame(rows)
+    for col in ("pubtator_entity", "papers_total", "papers_context", "tag", "understudied", "top_diseases", "articles", "status"):
+        if col not in df:
+            df[col] = None
+    return df, ctx
+
+
+def select_genes(symt, regulators=None, n_up=25, n_down=25, padj=0.05, lfc=1.0, n_reg=10):
+    t = symt.dropna(subset=["padj"])
+    sig = t[(t["padj"] < padj) & (t["log2fc"].abs() >= lfc)]
+    up = sig[sig["log2fc"] > 0].sort_values(["padj", "log2fc"], ascending=[True, False]).head(n_up)
+    dn = sig[sig["log2fc"] < 0].sort_values(["padj", "log2fc"]).head(n_down)
+    parts = [pd.DataFrame(dict(gene=d["gene_id"], role=r, log2FC=d["log2fc"], padj=d["padj"]))
+             for d, r in ((up, "DEG up"), (dn, "DEG down"))]
+    if regulators is not None and len(regulators):
+        reg = regulators.head(n_reg)
+        parts.append(pd.DataFrame(dict(gene=reg["regulator"], role=["upstream regulator" + (f" ({s})" if s else "") for s in reg["state"]],
+                                       log2FC=reg["regulator_log2fc"], padj=reg["regulator_padj"])))
+    df = pd.concat(parts, ignore_index=True)
+    return df.drop_duplicates("gene").reset_index(drop=True)
+
+
+def retrieved():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def to_tsv(df, path):
+    out = df.copy()
+    out["articles"] = out["articles"].map(lambda a: " | ".join(f"PMID:{x['pmid']} ({x['year']}, {x['journal']}) {x['title']}" for x in a)
+                                          if isinstance(a, list) else "")
+    out.to_csv(path, sep="\t", index=False)

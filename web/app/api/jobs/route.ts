@@ -27,7 +27,8 @@ export async function POST(req: Request) {
   }
   // the workflow compares exactly two levels: restrict each contrast to its two groups
   const contrasts = project.contrasts.map((c) => ({ ...c, filter: { ...c.filter, [c.factor]: [c.numerator, c.denominator] } }));
-  const projectJson = JSON.stringify({ project: project.project, species: "Homo sapiens", contrasts }, null, 1);
+  const projectJson = JSON.stringify({ project: project.project, species: "Homo sapiens", contrasts,
+  literature: project.literature, literature_context: project.literature_context }, null, 1);
 
   const id = body.id;
   const counts = await readBlobBuffer(`uploads/${id}/${body.countsName}`);

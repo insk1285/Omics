@@ -17,7 +17,9 @@ on disk, and the retrieval date is recorded. Network failures are reported per g
 stop the analysis.
 """
 import json
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -39,6 +41,7 @@ class PubTator:
         self.gap, self.timeout, self.last = 1.0 / rate, timeout, 0.0
         self.opener = opener or self._http
         self.calls = self.errors = 0
+        self.lock = threading.Lock()
 
     def _http(self, url):
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -50,11 +53,12 @@ class PubTator:
         if url in self.cache:
             return self.cache[url]
         for attempt in range(4):
-            wait = self.last + self.gap - time.monotonic()
-            if wait > 0:
-                time.sleep(wait)
-            self.last = time.monotonic()
-            self.calls += 1
+            with self.lock:   # requests start at most `rate` per second, across threads
+                wait = self.last + self.gap - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+                self.last = time.monotonic()
+                self.calls += 1
             try:
                 data = self.opener(url)
                 self.cache[url] = data
@@ -69,7 +73,7 @@ class PubTator:
 
     def save(self):
         if self.cache_path:
-            self.cache_path.write_text(json.dumps(self.cache))
+            self.cache_path.write_text(json.dumps(dict(self.cache)))
 
     # ---- entities
     def gene_entity(self, symbol, entrez=None):
@@ -131,19 +135,17 @@ def tag(r_ctx):
     return "reported in context" if r_ctx > 0 else "not yet reported in context"
 
 
-def tag_genes(genes, entrez, contexts, client):
+def tag_genes(genes, entrez, contexts, client, workers=4):
     """genes: DataFrame with gene, role, log2FC, padj. Returns one row per gene and the resolved contexts."""
     ctx = [client.context_entity(t) for t in contexts[:MAX_CONTEXTS]]
-    rows = []
-    for _, g in genes.iterrows():
+    def one(g):
         row = dict(g)
         try:
             ent = client.gene_entity(g["gene"], entrez.get(g["gene"]))
             row["pubtator_entity"] = ent or ""
             if not ent:
                 row["status"] = "gene not found in PubTator3"
-                rows.append(row)
-                continue
+                return row
             total, arts = client.search(ent)
             row["papers_total"] = total
             row["top_diseases"] = "; ".join(f"{d} ({n})" for d, n in client.top_diseases(ent))
@@ -164,7 +166,11 @@ def tag_genes(genes, entrez, contexts, client):
         except Exception as e:  # network or API failure: keep the gene, record why
             row["status"] = f"lookup failed: {type(e).__name__}"
             client.errors += 1
-        rows.append(row)
+        return row
+
+    # a few requests in flight hide network latency; the shared limiter still caps the start rate
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        rows = list(ex.map(one, [g for _, g in genes.iterrows()]))
     df = pd.DataFrame(rows)
     for col in ("pubtator_entity", "papers_total", "papers_context", "tag", "understudied", "top_diseases", "articles", "status"):
         if col not in df:

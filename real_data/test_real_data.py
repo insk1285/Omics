@@ -214,5 +214,48 @@ class TestChecksums(unittest.TestCase):
                 datasets.verified_bytes(t, rel)
 
 
+class TestPermutation(unittest.TestCase):
+    def test_ols_t_matches_welch_free_t_test(self):
+        from scipy import stats
+        import perm_test
+        rng = np.random.default_rng(1)
+        Y = rng.normal(size=(30, 10))
+        g = np.array([0] * 5 + [1] * 5)
+        t = perm_test.ols_t(Y, perm_test.design(g, pd.DataFrame(index=range(10))), -1)
+        ref = stats.ttest_ind(Y[:, 5:], Y[:, :5], axis=1).statistic
+        np.testing.assert_allclose(t, ref, rtol=1e-10)
+
+    def test_relabeling_counts_exact_and_paired(self):
+        import perm_test
+        g = np.array([0] * 4 + [1] * 4)
+        self.assertEqual(sum(1 for _ in perm_test.relabelings(g)), 70)
+        pairs = np.repeat(["a", "b", "c", "d"], 2)
+        self.assertEqual(sum(1 for _ in perm_test.relabelings(np.tile([0, 1], 4), pairs=pairs)), 16)
+        self.assertEqual(perm_test.n_relabelings(np.array([0] * 3 + [1] * 3)), (20, True))
+
+    def test_planted_set_found_and_null_set_not(self):
+        import perm_test
+        rng = np.random.default_rng(3)
+        genes = [f"G{i}" for i in range(400)]
+        X = pd.DataFrame(rng.normal(size=(400, 16)), index=genes)
+        g = np.array([0] * 8 + [1] * 8)
+        X.iloc[:30, 8:] += 1.5
+        sets = {"PLANTED": genes[:30], "NULL": genes[200:230]}
+        res, info = perm_test.permutation_scores(X, g, {"s": perm_test.sets_to_net(sets)}, center=("s",), n_mc=500)
+        r = res["s"].set_index("source")
+        self.assertLess(r.loc["PLANTED", "perm_p"], 0.01)
+        self.assertGreater(r.loc["NULL", "perm_p"], 0.05)
+        self.assertFalse(info["exact"])
+
+    def test_combined_call_needs_both_tests_unless_uninformative(self):
+        import standard_workflow as sw
+        gsea = pd.DataFrame({"pathway": ["A", "B", "C"], "nes": [2.0, 2.0, -2.0], "pvalue": 0.001, "fdr": [0.01, 0.01, 0.01],
+                             "lead_genes": ""})
+        perm = pd.DataFrame({"source": ["A", "B", "C"], "score": [0.5, 0.5, 0.5], "null_z": 0.0,
+                             "perm_p": 0.001, "perm_padj": [0.01, 0.2, 0.01]})
+        self.assertEqual(list(sw.combine(gsea, perm, "x")["called"]), [True, False, False])  # B: perm q, C: sign
+        self.assertEqual(list(sw.combine(gsea, perm, "x", informative=False)["called"]), [True, True, True])
+
+
 if __name__ == "__main__":
     unittest.main()

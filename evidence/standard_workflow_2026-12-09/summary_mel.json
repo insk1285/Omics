@@ -1,0 +1,232 @@
+{
+ "status": "ACCEPTED",
+ "genes": 22187,
+ "samples": 109,
+ "id_namespace": "Entrez_gene",
+ "warnings": [],
+ "normalization": {
+  "genes_in": 22187,
+  "genes_kept": 19739,
+  "size_factor_range": [
+   0.14965825450140785,
+   1.798590341293234
+  ],
+  "pc_variance": [
+   0.183639427023404,
+   0.14436893868001321
+  ]
+ },
+ "contrasts": {
+  "OnPre_PRCR": {
+   "de": {
+    "n_samples": 18,
+    "groups": {
+     "Pre": 9,
+     "On": 9
+    },
+    "design": "~ patient + visit",
+    "genes_tested": 15896,
+    "genes_filtered": 6291,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Pt101_Pre_AD486328-5",
+     "Pt101_On_AD681975-5",
+     "Pt18_Pre_E9024732-6",
+     "Pt18_On_E9261163-5",
+     "Pt3_Pre_E9024733-3",
+     "Pt3_On_E9047638-6",
+     "Pt30_Pre_AD497503-5",
+     "Pt30_On_AD505620-6",
+     "Pt34_Pre_AD466985-6",
+     "Pt34_On_AD485757-6",
+     "Pt44_Pre_AD467790-6",
+     "Pt44_On_AD167376-6",
+     "Pt48_Pre_E9047561-7",
+     "Pt48_On_E9047631-6",
+     "Pt49_Pre_AD667851-6",
+     "Pt49_On_AD681976-5",
+     "Pt94_Pre_AD732850-6",
+     "Pt94_On_AE373242-6"
+    ]
+   },
+   "mapping": {
+    "input": 15896,
+    "unmapped": 139,
+    "collapsed_duplicates": 0,
+    "output": 15757
+   },
+   "up": 135,
+   "down": 201,
+   "go_terms_q05": {
+    "BP_down": 10,
+    "BP_up": 6,
+    "CC_down": 2,
+    "CC_up": 3,
+    "MF_up": 2
+   },
+   "gsea": {
+    "hallmark_fdr05": 27,
+    "hallmark_called": 0,
+    "gobp_fdr05": 994,
+    "gobp_called": 0
+   },
+   "permutation": {
+    "relabelings": 512,
+    "exact": true,
+    "min_p": 0.001953125,
+    "genes": 15757,
+    "informative": true
+   },
+   "top_called": []
+  },
+  "OnPre_PD": {
+   "de": {
+    "n_samples": 36,
+    "groups": {
+     "Pre": 18,
+     "On": 18
+    },
+    "design": "~ patient + visit",
+    "genes_tested": 15745,
+    "genes_filtered": 6442,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Pt1_Pre_AD101148-6",
+     "Pt1_On_AD174047-6",
+     "Pt103_Pre_AE134058-2",
+     "Pt103_On_AE134059-6",
+     "Pt106_Pre_AD502250-5",
+     "Pt106_On_AD513626-6",
+     "Pt11_Pre_AD153352-6",
+     "Pt11_On_AD314068-6",
+     "Pt17_Pre_E9047563-6",
+     "Pt17_On_E9261162-5",
+     "Pt27_Pre_AD453873-5",
+     "Pt27_On_AD467934-5",
+     "Pt28_Pre_AD297619-6",
+     "Pt28_On_AD167375-7",
+     "Pt31_Pre_AD453872-5",
+     "Pt31_On_AD467932-6",
+     "Pt46_Pre_AD467096-6",
+     "Pt46_On_AD781834-6",
+     "Pt47_Pre_AD506073-6",
+     "Pt47_On_AD530367-6",
+     "Pt5_Pre_E9021022-6",
+     "Pt5_On_E9047635-6",
+     "Pt52_Pre_AD506075-6",
+     "Pt52_On_AD530365-6",
+     "Pt62_Pre_AD608303-5",
+     "Pt62_On_AD635728-5",
+     "Pt78_Pre_AD467018-5",
+     "Pt78_On_AE148748-6",
+     "Pt8_Pre_AD153354-6",
+     "Pt8_On_AD167380-7",
+     "Pt84_Pre_AD486532-5",
+     "Pt84_On_AD495199-6",
+     "Pt85_Pre_AD486329-5",
+     "Pt85_On_AE070989-10",
+     "Pt9_Pre_E9021024-6",
+     "Pt9_On_E9047644-7"
+    ]
+   },
+   "mapping": {
+    "input": 15745,
+    "unmapped": 143,
+    "collapsed_duplicates": 0,
+    "output": 15602
+   },
+   "up": 0,
+   "down": 0,
+   "go_terms_q05": {},
+   "gsea": {
+    "hallmark_fdr05": 29,
+    "hallmark_called": 0,
+    "gobp_fdr05": 301,
+    "gobp_called": 0
+   },
+   "permutation": {
+    "relabelings": 1000,
+    "exact": false,
+    "min_p": 0.000999000999000999,
+    "genes": 15602,
+    "informative": true
+   },
+   "top_called": []
+  },
+  "Pre_PRCR_vs_PD": {
+   "de": {
+    "n_samples": 33,
+    "groups": {
+     "PD": 23,
+     "PRCR": 10
+    },
+    "design": "~ response",
+    "genes_tested": 16797,
+    "genes_filtered": 5390,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Pt1_Pre_AD101148-6",
+     "Pt101_Pre_AD486328-5",
+     "Pt103_Pre_AE134058-2",
+     "Pt106_Pre_AD502250-5",
+     "Pt11_Pre_AD153352-6",
+     "Pt17_Pre_E9047563-6",
+     "Pt18_Pre_E9024732-6",
+     "Pt24_Pre_AD436687-5",
+     "Pt27_Pre_AD453873-5",
+     "Pt28_Pre_AD297619-6",
+     "Pt29_Pre_AD497504-5",
+     "Pt3_Pre_E9024733-3",
+     "Pt30_Pre_AD497503-5",
+     "Pt31_Pre_AD453872-5",
+     "Pt34_Pre_AD466985-6",
+     "Pt39_Pre_AD485899-5",
+     "Pt44_Pre_AD467790-6",
+     "Pt46_Pre_AD467096-6",
+     "Pt47_Pre_AD506073-6",
+     "Pt48_Pre_E9047561-7",
+     "Pt49_Pre_AD667851-6",
+     "Pt5_Pre_E9021022-6",
+     "Pt52_Pre_AD506075-6",
+     "Pt62_Pre_AD608303-5",
+     "Pt66_Pre_AD667850-6",
+     "Pt72_Pre_AD793922-5",
+     "Pt78_Pre_AD467018-5",
+     "Pt8_Pre_AD153354-6",
+     "Pt84_Pre_AD486532-5",
+     "Pt85_Pre_AD486329-5",
+     "Pt9_Pre_E9021024-6",
+     "Pt90_Pre_AD467873-6",
+     "Pt94_Pre_AD732850-6"
+    ]
+   },
+   "mapping": {
+    "input": 16797,
+    "unmapped": 178,
+    "collapsed_duplicates": 0,
+    "output": 16619
+   },
+   "up": 18,
+   "down": 19,
+   "go_terms_q05": {
+    "BP_down": 8,
+    "CC_down": 1,
+    "MF_down": 1
+   },
+   "gsea": {
+    "hallmark_fdr05": 13,
+    "hallmark_called": 0,
+    "gobp_fdr05": 399,
+    "gobp_called": 0
+   },
+   "permutation": {
+    "relabelings": 1000,
+    "exact": false,
+    "min_p": 0.000999000999000999,
+    "genes": 16619,
+    "informative": true
+   },
+   "top_called": []
+  }
+ }
+}

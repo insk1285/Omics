@@ -1,0 +1,95 @@
+{
+ "group": "Healthy",
+ "samples": 17,
+ "splits": [
+  {
+   "split": 0,
+   "n": {
+    "A": 9,
+    "B": 8
+   },
+   "degs": 1,
+   "Hallmark_sets": 50,
+   "Hallmark_gsea_q05": 11,
+   "Hallmark_perm_q05": 0,
+   "Hallmark_called": 0,
+   "GO_BP_sets": 3122,
+   "GO_BP_gsea_q05": 6,
+   "GO_BP_perm_q05": 0,
+   "GO_BP_called": 0
+  },
+  {
+   "split": 1,
+   "n": {
+    "A": 9,
+    "B": 8
+   },
+   "degs": 1,
+   "Hallmark_sets": 50,
+   "Hallmark_gsea_q05": 15,
+   "Hallmark_perm_q05": 0,
+   "Hallmark_called": 0,
+   "GO_BP_sets": 3122,
+   "GO_BP_gsea_q05": 16,
+   "GO_BP_perm_q05": 0,
+   "GO_BP_called": 0
+  },
+  {
+   "split": 2,
+   "n": {
+    "A": 9,
+    "B": 8
+   },
+   "degs": 2,
+   "Hallmark_sets": 50,
+   "Hallmark_gsea_q05": 4,
+   "Hallmark_perm_q05": 0,
+   "Hallmark_called": 0,
+   "GO_BP_sets": 3122,
+   "GO_BP_gsea_q05": 0,
+   "GO_BP_perm_q05": 0,
+   "GO_BP_called": 0
+  },
+  {
+   "split": 3,
+   "n": {
+    "A": 9,
+    "B": 8
+   },
+   "degs": 3,
+   "Hallmark_sets": 50,
+   "Hallmark_gsea_q05": 19,
+   "Hallmark_perm_q05": 0,
+   "Hallmark_called": 0,
+   "GO_BP_sets": 3122,
+   "GO_BP_gsea_q05": 31,
+   "GO_BP_perm_q05": 0,
+   "GO_BP_called": 0
+  },
+  {
+   "split": 4,
+   "n": {
+    "A": 9,
+    "B": 8
+   },
+   "degs": 1,
+   "Hallmark_sets": 50,
+   "Hallmark_gsea_q05": 15,
+   "Hallmark_perm_q05": 0,
+   "Hallmark_called": 0,
+   "GO_BP_sets": 3122,
+   "GO_BP_gsea_q05": 13,
+   "GO_BP_perm_q05": 0,
+   "GO_BP_called": 0
+  }
+ ],
+ "mean": {
+  "degs": 1.6,
+  "Hallmark_gsea_q05": 12.8,
+  "Hallmark_perm_q05": 0.0,
+  "Hallmark_called": 0.0,
+  "GO_BP_gsea_q05": 13.2,
+  "GO_BP_perm_q05": 0.0,
+  "GO_BP_called": 0.0
+ }
+}

@@ -1,0 +1,504 @@
+"""Standard workflow for the expression-table tier: Normalization -> DEG -> GO -> GSEA.
+
+    python -B real_data/standard_workflow.py --counts counts.tsv --samples samples.tsv \
+        --project project.json --refs <reference folder> --output <new folder>
+
+Same inputs and validation as customer_run.py (the Advanced tier adds TF, pathway activity and
+cell populations on top of this). Steps:
+
+1. Normalization: DESeq2 median-of-ratios size factors, normalized counts, VST
+   (pydeseq2, blind to design). QC figures: library size and detected genes, distributions before
+   and after normalization, sample-to-sample distance heatmap, PCA.
+2. DEG per contrast: PyDESeq2 Wald test (unshrunk log2FC, BH). Volcano, MA plot, top-gene heatmap.
+3. GO over-representation: engine.ora (exact hypergeometric, BH over all/up/down) on MSigDB C5
+   GO BP, CC and MF (terms with 10-500 tested genes), DEGs = padj < 0.05 and |log2FC| >= 1.
+4. GSEA: gseapy preranked GSEA on the Wald statistic (Hallmark, GO BP; gene-set permutation),
+   plus a sample-label permutation test (perm_test.py) that keeps gene-gene correlation.
+   A set is called only when both agree (GSEA FDR < 0.05 and permutation q < 0.05, same sign).
+"""
+import argparse
+import base64
+import html
+import json
+import re
+import sys
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+import numpy as np  # noqa: E402
+import pandas as pd  # noqa: E402
+from adjustText import adjust_text  # noqa: E402
+from scipy.cluster import hierarchy  # noqa: E402
+from scipy.spatial.distance import pdist, squareform  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import de, idmap, mechanism, perm_test  # noqa: E402
+from customer_run import InputError, read_table, validate  # noqa: E402
+
+GO_FILES = {"BP": "c5.go.bp.v2026.2.Hs.symbols.gmt", "CC": "c5.go.cc.v2026.2.Hs.symbols.gmt",
+            "MF": "c5.go.mf.v2026.2.Hs.symbols.gmt"}
+UP, DOWN, GREY = "#C44E52", "#4C72B0", "#C8C8C8"
+LIMITS = [
+    "Research use only. No clinical, diagnostic or causal claims.",
+    "GO and Hallmark results describe which annotated gene groups change together; they do not show mechanism or causation.",
+    "Preranked GSEA permutes genes and ignores inter-gene correlation, so its FDR alone is optimistic. "
+    "Sets are called only when the sample-label permutation test agrees.",
+    "With few samples per group the permutation test has a floor on its p-value (reported per contrast); "
+    "below about 4 vs 4 it cannot reach significance after correction.",
+    "log2 fold changes are unshrunk Wald estimates; low-count genes can have large but noisy fold changes.",
+]
+
+
+def load_go(root):
+    return {k: mechanism.read_gmt_bytes(mechanism._checked(root, f)) for k, f in GO_FILES.items()}
+
+
+def short(term, n=48):
+    t = re.sub(r"^(GOBP|GOCC|GOMF|HALLMARK)_", "", term).replace("_", " ").lower()
+    return t if len(t) <= n else t[: n - 1] + "…"
+
+
+def fq(q):
+    return "<1e-3" if q < 1e-3 else f"{q:.2g}"
+
+
+def img(p):
+    return "data:image/png;base64," + base64.b64encode(p.read_bytes()).decode()
+
+
+def save(fig, path):
+    fig.savefig(path, dpi=200, bbox_inches="tight")
+    plt.close(fig)
+
+
+# ---------------------------------------------------------------- 1. normalization
+def normalize(counts, smeta, min_count=10, min_samples=3):
+    from pydeseq2.dds import DeseqDataSet
+    from pydeseq2.default_inference import DefaultInference
+    keep = (counts >= min_count).sum(axis=1) >= min(min_samples, counts.shape[1])
+    c = counts[keep]
+    md = pd.DataFrame({"all": "a"}, index=c.columns)
+    dds = DeseqDataSet(counts=c.T, metadata=md, design="~ 1", inference=DefaultInference(n_cpus=4), quiet=True)
+    dds.fit_size_factors()
+    dds.vst(use_design=False)
+    sf = pd.Series(dds.obs["size_factors"].to_numpy(), index=c.columns, name="size_factor")
+    normed = pd.DataFrame(dds.layers["normed_counts"].T, index=c.index, columns=c.columns)
+    vst = pd.DataFrame(dds.layers["vst_counts"].T, index=c.index, columns=c.columns)
+    return dict(filtered=c, size_factors=sf, normed=normed, vst=vst, genes_kept=int(keep.sum()), genes_in=int(len(counts)))
+
+
+def colors_for(smeta, factor):
+    levels = list(pd.unique(smeta[factor].astype(str)))
+    cmap = {lvl: plt.cm.tab10(i % 10) for i, lvl in enumerate(levels)}
+    return smeta[factor].astype(str).map(cmap), cmap
+
+
+def fig_normalization(norm, counts, smeta, factor, out):
+    col, cmap = colors_for(smeta, factor)
+    order = smeta.sort_values(factor).index
+    lib = counts[order].sum() / 1e6
+    det = (counts[order] > 0).sum()
+    fig = plt.figure(figsize=(15, 9))
+    gs = fig.add_gridspec(2, 3, height_ratios=[1, 1.1])
+    ax = fig.add_subplot(gs[0, 0])
+    ax.bar(range(len(order)), lib, color=col[order], edgecolor="none")
+    ax.set_ylabel("Assigned reads (millions)")
+    ax.set_xticks([])
+    ax.set_xlabel(f"{len(order)} samples, ordered by {factor}")
+    ax2 = ax.twinx()
+    ax2.plot(range(len(order)), det / 1e3, "k.", ms=3)
+    ax2.set_ylabel("Detected genes (thousands, dots)")
+    ax.set_title("A  Library size and detected genes", fontsize=10, loc="left")
+    ax = fig.add_subplot(gs[0, 1])
+    sf = norm["size_factors"][order]
+    ax.scatter(lib, sf, c=list(col[order]), s=22, edgecolor="k", linewidth=0.3)
+    ax.set_xlabel("Assigned reads (millions)")
+    ax.set_ylabel("DESeq2 size factor")
+    ax.set_title("B  Size factors track library size", fontsize=10, loc="left")
+    ax = fig.add_subplot(gs[0, 2])
+    raw = np.log2(norm["filtered"][order] + 1)
+    after = norm["vst"][order]
+    pos = np.arange(len(order))
+    w = 0.38 if len(order) <= 40 else 0.45
+    kw = dict(widths=w, showfliers=False, patch_artist=True, medianprops=dict(color="k", lw=0.8),
+              whiskerprops=dict(lw=0.5), capprops=dict(lw=0.5))
+    b1 = ax.boxplot([raw[s] for s in order], positions=pos - w / 2, **kw)
+    b2 = ax.boxplot([after[s] for s in order], positions=pos + w / 2, **kw)
+    for b in b1["boxes"]:
+        b.set(facecolor="#E5E5E5", lw=0.4)
+    for b, s in zip(b2["boxes"], order):
+        b.set(facecolor=col[s], lw=0.4)
+    ax.set_xticks([])
+    ax.set_ylabel("log2 expression")
+    ax.set_title("C  Before (grey: log2 raw) and after (VST)", fontsize=10, loc="left")
+    # distance heatmap
+    ax = fig.add_subplot(gs[1, 0:2])
+    v = norm["vst"]
+    top = v.loc[v.var(axis=1).sort_values(ascending=False).index[:2000]]
+    d = pdist(top.T.to_numpy(), "euclidean")
+    link = hierarchy.linkage(d, "average")
+    leaves = hierarchy.leaves_list(link)
+    D = squareform(d)[np.ix_(leaves, leaves)]
+    names = top.columns[leaves]
+    im = ax.imshow(D, cmap="viridis_r", aspect="auto", interpolation="nearest")
+    ax.set_xticks([])
+    if len(names) <= 50:
+        ax.set_yticks(range(len(names)), names, fontsize=5.5)
+    else:
+        ax.set_yticks([])
+    for i, s in enumerate(names):
+        ax.add_patch(plt.Rectangle((-2.5, i - 0.5), 1.6, 1, color=col[s], clip_on=False))
+    ax.set_xlim(-2.6, len(names) - 0.5)
+    ax.set_title("D  Sample-to-sample distance (VST, top 2,000 variable genes; average-linkage order)", fontsize=10, loc="left")
+    fig.colorbar(im, ax=ax, shrink=0.7, label="Euclidean distance")
+    ax = fig.add_subplot(gs[1, 2])
+    z = top.sub(top.mean(axis=1), axis=0).T.to_numpy()
+    u, s, _ = np.linalg.svd(z, full_matrices=False)
+    var = s ** 2 / (s ** 2).sum()
+    pc = pd.DataFrame(u[:, :3] * s[:3], index=top.columns, columns=["PC1", "PC2", "PC3"])
+    for lvl, c in cmap.items():
+        idx = smeta.index[smeta[factor].astype(str) == lvl]
+        ax.scatter(pc.loc[idx, "PC1"], pc.loc[idx, "PC2"], s=30, color=c, edgecolor="k", linewidth=0.3, label=lvl)
+    ax.set_xlabel(f"PC1 ({var[0] * 100:.0f}%)")
+    ax.set_ylabel(f"PC2 ({var[1] * 100:.0f}%)")
+    ax.legend(fontsize=7, frameon=False, title=factor, title_fontsize=7)
+    ax.set_title("E  PCA (VST, top 2,000 variable genes)", fontsize=10, loc="left")
+    fig.tight_layout()
+    save(fig, out)
+    return pc, var
+
+
+# ---------------------------------------------------------------- 2. DEG
+def fig_deg(symt, vst_c, meta_c, spec, out, n_label=12, n_heat=40):
+    sig = (symt["padj"] < 0.05) & (symt["log2fc"].abs() >= 1)
+    up, dn = sig & (symt["log2fc"] > 0), sig & (symt["log2fc"] < 0)
+    colr = np.where(up, UP, np.where(dn, DOWN, GREY))
+    fig = plt.figure(figsize=(16, 5.6))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1, 1, 1.25])
+    ax = fig.add_subplot(gs[0])
+    y = -np.log10(symt["pvalue"].clip(lower=1e-300))
+    ax.scatter(symt["log2fc"], y, s=3, c=colr, linewidths=0, rasterized=True)
+    ax.axvline(-1, c="k", lw=0.4, ls=":")
+    ax.axvline(1, c="k", lw=0.4, ls=":")
+    lab = symt[sig].assign(y=y[sig], r=y[sig] * symt.loc[sig, "log2fc"].abs())
+    lab = pd.concat([lab.nlargest(n_label // 2, "y"), lab.nlargest(n_label, "r")]).drop_duplicates("gene_id").head(n_label)
+    texts = [ax.text(r["log2fc"], r["y"], r["gene_id"], fontsize=6.5) for _, r in lab.iterrows()]
+    if texts:
+        adjust_text(texts, ax=ax, arrowprops=dict(arrowstyle="-", lw=0.3, color="0.4"))
+    ax.set_xlabel(f"log2 fold change ({spec['numerator']} / {spec['denominator']})")
+    ax.set_ylabel("-log10 p")
+    ax.set_title(f"A  Volcano: {int(up.sum())} up, {int(dn.sum())} down (padj<0.05, |log2FC|≥1)", fontsize=10, loc="left")
+    ax = fig.add_subplot(gs[1])
+    ax.scatter(np.log10(symt["baseMean"] + 1), symt["log2fc"], s=3, c=colr, linewidths=0, rasterized=True)
+    ax.axhline(0, c="k", lw=0.5)
+    ax.set_xlabel("log10 mean normalized count")
+    ax.set_ylabel("log2 fold change")
+    ax.set_title("B  MA plot", fontsize=10, loc="left")
+    ax = fig.add_subplot(gs[2])
+    top = symt[sig].nsmallest(n_heat, "pvalue")
+    if len(top) < 2:
+        top = symt.nsmallest(n_heat, "pvalue")
+        note = " (no DEGs; top genes by p shown)"
+    else:
+        note = ""
+    order = meta_c.sort_values(spec["factor"], key=lambda s: s.map({spec["denominator"]: 0, spec["numerator"]: 1})).index
+    M = vst_c.reindex(top["gene_id"])[order].dropna()
+    M = M.sub(M.mean(axis=1), axis=0).div(M.std(axis=1).replace(0, np.nan), axis=0).fillna(0)
+    if len(M) > 2:
+        M = M.iloc[hierarchy.leaves_list(hierarchy.linkage(M.to_numpy(), "average", metric="correlation"))]
+    im = ax.imshow(M.to_numpy(), aspect="auto", cmap="RdBu_r", vmin=-2.5, vmax=2.5, interpolation="nearest")
+    ax.set_yticks(range(len(M)), M.index, fontsize=5.5)
+    ng = int((meta_c[spec["factor"]] == spec["denominator"]).sum())
+    ax.axvline(ng - 0.5, c="k", lw=1)
+    ax.set_xticks([(ng - 1) / 2, ng + (len(order) - ng - 1) / 2], [spec["denominator"], spec["numerator"]], fontsize=8)
+    ax.set_title(f"C  Top {len(M)} DEGs by p, row z-score (VST){note}", fontsize=10, loc="left")
+    fig.colorbar(im, ax=ax, shrink=0.6)
+    fig.tight_layout()
+    save(fig, out)
+    return int(up.sum()), int(dn.sum())
+
+
+# ---------------------------------------------------------------- 3. GO ORA
+def go_ora(symt, go, min_size=10, max_size=500):
+    universe = set(symt["gene_id"])
+    res = []
+    for ont, sets in go.items():
+        sub = {k: v for k, v in sets.items() if min_size <= len(universe.intersection(v)) <= max_size}
+        r = mechanism.engine_ora(symt, sub)
+        r.insert(0, "ontology", ont)
+        res.append(r)
+    r = pd.concat(res, ignore_index=True)
+    r["gene_ratio"] = r["overlap"] / r["selected_size"].replace(0, np.nan)
+    r["fold_enrichment"] = (r["overlap"] / r["selected_size"].replace(0, np.nan)) / (r["pathway_size"] / r["universe_size"])
+    return r.sort_values(["ontology", "direction", "pvalue"]).reset_index(drop=True)
+
+
+def fig_go(ora, out, n=8):
+    fig, axes = plt.subplots(1, 3, figsize=(18, 6.2))
+    sm = None
+    for ax, ont in zip(axes, ("BP", "CC", "MF")):
+        rows = []
+        for dirn, sign in (("up", 1), ("down", -1)):
+            d = ora[(ora["ontology"] == ont) & (ora["direction"] == dirn) & (ora["padj"] < 0.05) & (ora["overlap"] >= 3)]
+            d = d.nsmallest(n, "pvalue").assign(sign=sign)
+            rows.append(d)
+        d = pd.concat(rows)
+        if d.empty:
+            ax.text(0.5, 0.5, "No GO term with q < 0.05", ha="center", va="center", transform=ax.transAxes)
+            ax.set_axis_off()
+            ax.set_title(f"{'ABC'[('BP', 'CC', 'MF').index(ont)]}  GO {ont}", fontsize=10, loc="left")
+            continue
+        d = d.iloc[::-1]
+        ypos = np.arange(len(d)) + (2 * n - len(d))
+        q = -np.log10(d["padj"].clip(lower=1e-30))
+        sm = ax.scatter(d["fold_enrichment"] * d["sign"], ypos, s=12 + d["overlap"].clip(upper=150) * 1.6, c=q, cmap="magma_r",
+                        vmin=1.3, vmax=max(4, float(np.nanpercentile(q, 95))), edgecolor="k", linewidth=0.3)
+        ax.axvline(0, c="k", lw=0.5)
+        ax.set_yticks(ypos, [f"{short(t)} ({o})" for t, o in zip(d["pathway"], d["overlap"])], fontsize=7)
+        ax.set_ylim(-0.7, 2 * n - 0.3)
+        ax.set_xlabel("Fold enrichment (left: down-regulated DEGs, right: up-regulated)")
+        lim = float(d["fold_enrichment"].max()) * 1.15
+        ax.set_xlim(-lim, lim)
+        ax.set_title(f"{'ABC'[('BP', 'CC', 'MF').index(ont)]}  GO {ont}: top terms per direction", fontsize=10, loc="left")
+        fig.colorbar(sm, ax=ax, shrink=0.5, label="-log10 q")
+    fig.tight_layout()
+    save(fig, out)
+
+
+# ---------------------------------------------------------------- 4. GSEA
+MIN_RELABELINGS = 200   # below this the permutation p-value floor (>= 0.005) makes BH calls impossible
+
+
+def combine(gsea, perm, name, informative=True):
+    """called = GSEA q<0.05 and permutation q<0.05 in the same direction. When the design has too few
+    relabelings for the permutation test to say anything, calls fall back to GSEA q<0.05 and the
+    report flags the contrast as 'GSEA only, read as ranking'."""
+    p = perm.rename(columns={"source": "pathway", "score": "perm_score"})
+    m = gsea.merge(p[["pathway", "perm_score", "null_z", "perm_p", "perm_padj"]], on="pathway", how="left")
+    if informative:
+        m["called"] = (m["fdr"] < 0.05) & (m["perm_padj"] < 0.05) & (np.sign(m["nes"]) == np.sign(m["perm_score"]))
+    else:
+        m["called"] = m["fdr"] < 0.05
+    m.insert(0, "collection", name)
+    return m
+
+
+def running_es(symt, sets, terms):
+    import gseapy
+    rnk = symt.set_index("gene_id")["statistic"].sort_values(ascending=False)
+    pre = gseapy.prerank(rnk=rnk, gene_sets={t: sets[t] for t in terms}, min_size=5, max_size=5000,
+                         permutation_num=0, seed=7, outdir=None, verbose=False)
+    return rnk, pre.results
+
+
+def fig_gsea(symt, hm, bp, hallmark, out, n=12, informative=True):
+    fig = plt.figure(figsize=(17, 10))
+    gs = fig.add_gridspec(2, 3, height_ratios=[1.25, 1])
+    for k, (tab, title) in enumerate(((hm, "A  Hallmark GSEA"), (bp, "B  GO BP GSEA"))):
+        ax = fig.add_subplot(gs[0, k if k == 0 else slice(1, 3)])
+        d = pd.concat([tab[tab["nes"] > 0].nsmallest(n // 2 if k else n // 2, "pvalue"),
+                       tab[tab["nes"] < 0].nsmallest(n // 2, "pvalue")]).sort_values("nes")
+        colors = [(UP if v > 0 else DOWN) if c else GREY for v, c in zip(d["nes"], d["called"])]
+        ax.barh(range(len(d)), d["nes"], color=colors)
+        ax.set_yticks(range(len(d)), [short(t, 60) for t in d["pathway"]], fontsize=7)
+        for i, (_, r) in enumerate(d.iterrows()):
+            # stats text on the empty side of the zero line, so it never collides with the term labels
+            ax.text(-0.08 if r["nes"] > 0 else 0.08, i, f"q={fq(r['fdr'])} | perm p={r['perm_p']:.2g}, q={fq(r['perm_padj'])}",
+                    va="center", ha="right" if r["nes"] > 0 else "left", fontsize=5.5, color="0.25")
+        ax.axvline(0, c="k", lw=0.5)
+        lim = float(d["nes"].abs().max()) * 1.9 if len(d) else 1
+        ax.set_xlim(-lim, lim)
+        ax.set_xlabel("NES (colored = called by both tests; grey = not called)" if informative else
+                      "NES (colored = GSEA q<0.05; too few samples for the permutation check)")
+        ax.set_title(title + ": top sets by p per direction", fontsize=10, loc="left")
+    # three strongest Hallmark sets: called first, then by p and |NES|
+    picks = list(hm.assign(a=-hm["nes"].abs(), c=~hm["called"]).sort_values(["c", "pvalue", "a"]).head(3)["pathway"])
+    rnk, res = running_es(symt, hallmark, picks)
+    for k, t in enumerate(picks):
+        sub = gs[1, k].subgridspec(3, 1, height_ratios=[3, 0.6, 1], hspace=0.05)
+        a1, a2, a3 = (fig.add_subplot(sub[i]) for i in range(3))
+        r = res[t]
+        RES = np.asarray(r["RES"])
+        a1.plot(RES, color=UP if r["es"] > 0 else DOWN, lw=1.3)
+        a1.axhline(0, c="k", lw=0.4)
+        a1.set_xlim(0, len(rnk))
+        a1.set_xticks([])
+        a1.set_ylabel("Running ES", fontsize=7)
+        row = hm.set_index("pathway").loc[t]
+        a1.set_title(f"{'CDE'[k]}  {short(t, 40)}\nNES={row['nes']:.2f}, GSEA q={fq(row['fdr'])}, perm q={fq(row['perm_padj'])}",
+                     fontsize=8.5, loc="left")
+        a2.vlines(r["hits"], 0, 1, lw=0.3, color="k")
+        a2.set_xlim(0, len(rnk))
+        a2.set_yticks([])
+        a2.set_xticks([])
+        a3.fill_between(range(len(rnk)), rnk.to_numpy(), color="0.6", lw=0)
+        a3.axhline(0, c="k", lw=0.4)
+        a3.set_xlim(0, len(rnk))
+        a3.set_ylabel("Wald z", fontsize=7)
+        a3.set_xlabel("Gene rank", fontsize=7)
+    fig.tight_layout()
+    save(fig, out)
+
+
+def perm_inputs(vst_sym, meta_c, spec):
+    g = (meta_c[spec["factor"]] == spec["numerator"]).astype(int).to_numpy()
+    expr = vst_sym[meta_c.index]
+    if spec.get("paired_by"):
+        return expr, g, dict(pairs=meta_c[spec["paired_by"]].astype(str).to_numpy())
+    cov = list(spec.get("covariates", []))
+    if cov:
+        covars = meta_c[cov].astype(str)
+        strata = covars.agg("|".join, axis=1).to_numpy()
+        return expr, g, dict(covars=covars, strata=strata)
+    return expr, g, {}
+
+
+# ---------------------------------------------------------------- main
+def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=1000):
+    figs = out / "figures"
+    hgnc = idmap.load_hgnc(Path(refs) / "hgnc_complete_set.txt")
+    hallmark, go = mechanism.load_hallmark(refs), load_go(refs)
+    factor = project["contrasts"][0]["factor"]
+
+    norm = normalize(counts, smeta)
+    norm["size_factors"].to_frame().join(counts.sum().rename("library_size")).to_csv(out / "01_size_factors.tsv", sep="\t")
+    norm["normed"].round(3).to_csv(out / "01_normalized_counts.tsv.gz", sep="\t")
+    norm["vst"].round(4).to_csv(out / "01_vst.tsv.gz", sep="\t")
+    pc, var = fig_normalization(norm, counts, smeta, factor, figs / "01_normalization_QC.png")
+    pc.join(smeta).to_csv(out / "01_pca.tsv", sep="\t")
+    mp = idmap.mapper(hgnc, ns)
+    vst_sym = norm["vst"].copy()
+    vst_sym.index = vst_sym.index.map(lambda x: mp.get(x, None))
+    vst_sym = vst_sym[vst_sym.index.notna()]
+    # duplicate symbols: keep the most expressed ID (same rule as the DE table)
+    vst_sym = vst_sym.iloc[np.argsort(-vst_sym.mean(axis=1).to_numpy(), kind="stable")]
+    vst_sym = vst_sym[~vst_sym.index.duplicated()]
+
+    summary = dict(normalization=dict(genes_in=norm["genes_in"], genes_kept=norm["genes_kept"],
+                                      size_factor_range=[float(norm["size_factors"].min()), float(norm["size_factors"].max())],
+                                      pc_variance=[float(var[0]), float(var[1])]), contrasts={})
+    sections = [("Normalization", [("01_normalization_QC",
+                 f"Normalization QC on all {counts.shape[1]} samples ({norm['genes_kept']:,} of {norm['genes_in']:,} genes with ≥10 reads in ≥3 samples). "
+                 "A: library size and detected genes. B: DESeq2 median-of-ratios size factors against library size. "
+                 "C: per-sample distributions before (log2 raw counts) and after VST. D: sample-to-sample distances, clustered. "
+                 f"E: PCA, colored by {factor}.")])]
+    for c in project["contrasts"]:
+        spec = dict(c, covariates=list(c.get("covariates", [])))
+        m = smeta.copy()
+        if c.get("paired_by"):
+            m["patient"] = m[c["paired_by"]].astype(str)
+            spec["paired"] = True
+            spec["covariates"] = ["patient"] + [x for x in spec["covariates"] if x != c["paired_by"]]
+        res, _, used, info = de.run_deseq(counts, m, spec)
+        symt, mapinfo = idmap.to_symbols(res, hgnc, ns)
+        cid = re.sub(r"[^A-Za-z0-9_.-]", "_", c["id"])
+        symt.to_csv(out / f"02_{cid}.deg.tsv", sep="\t", index=False)
+        vst_c = vst_sym[[s for s in used.index if s in vst_sym.columns]]
+        nup, ndn = fig_deg(symt, vst_c, used, spec, figs / f"02_{cid}_DEG.png")
+
+        ora = go_ora(symt, go)
+        ora.to_csv(out / f"03_{cid}.go_ora.tsv", sep="\t", index=False)
+        fig_go(ora, figs / f"03_{cid}_GO.png")
+
+        hm = mechanism.prerank(symt, hallmark, permutations=permutations)
+        bp = mechanism.prerank(symt, go["BP"], permutations=permutations)
+        expr, g, kw = perm_inputs(vst_sym, used, c)
+        nets = {"hallmark": perm_test.sets_to_net(hallmark), "go_bp": perm_test.sets_to_net(go["BP"])}
+        pres, pinfo = perm_test.permutation_scores(expr.loc[expr.index.isin(symt["gene_id"])], g, nets, n_mc=n_mc,
+                                                   center=("hallmark", "go_bp"), min_n=15, max_n=500, **kw)
+        informative = pinfo["relabelings"] >= MIN_RELABELINGS
+        pinfo["informative"] = bool(informative)
+        hm = combine(hm, pres["hallmark"], "Hallmark", informative)
+        bp = combine(bp, pres["go_bp"], "GO_BP", informative)
+        pd.concat([hm, bp]).to_csv(out / f"04_{cid}.gsea.tsv", sep="\t", index=False)
+        fig_gsea(symt, hm, bp, hallmark, figs / f"04_{cid}_GSEA.png", informative=informative)
+
+        go_sig = ora[(ora["padj"] < 0.05) & (ora["direction"] != "all")].groupby(["ontology", "direction"]).size()
+        summary["contrasts"][c["id"]] = dict(
+            de=info, mapping=mapinfo, up=nup, down=ndn,
+            go_terms_q05={f"{o}_{d}": int(v) for (o, d), v in go_sig.items()},
+            gsea=dict(hallmark_fdr05=int((hm["fdr"] < 0.05).sum()), hallmark_called=int(hm["called"].sum()),
+                      gobp_fdr05=int((bp["fdr"] < 0.05).sum()), gobp_called=int(bp["called"].sum())),
+            permutation=pinfo,
+            top_called=[dict(pathway=r["pathway"], nes=float(r["nes"])) for _, r in hm[hm["called"]].head(6).iterrows()])
+        lbl = f"{c['numerator']} vs {c['denominator']}"
+        floor = f"Permutation null: {pinfo['relabelings']} {'exact' if pinfo['exact'] else 'Monte Carlo'} relabelings, smallest p = {pinfo['min_p']:.3g}."
+        if not informative:
+            floor += (" That is too few for the permutation test to reach significance, so bars are colored by GSEA q<0.05 alone; "
+                      "with this group size read GSEA as a ranking, not as confirmed findings.")
+        sections.append((f"{c['id']}: {lbl}", [
+            (f"02_{cid}_DEG", f"DEG ({info['design']}, n={info['groups']}, {info['genes_tested']:,} genes tested): "
+                              f"{nup} up and {ndn} down at padj<0.05 and |log2FC|≥1. A: volcano. B: MA plot. C: top DEGs across the contrast's samples."),
+            (f"03_{cid}_GO", "GO over-representation of up- and down-regulated DEGs (exact hypergeometric, BH over all three directions; "
+                             "terms with 10–500 tested genes and ≥3 hits; up to 8 per direction). Point size and the number in brackets = DEG hits, color = -log10 q."),
+            (f"04_{cid}_GSEA", "Preranked GSEA on the Wald statistic. Bars are colored only when the sample-permutation test agrees "
+                               f"(GSEA q<0.05 and permutation q<0.05, same direction). {floor} C–E: running enrichment score for the top Hallmark sets."),
+        ]))
+    return summary, sections
+
+
+def write_report(out, project, val, summary, sections, permutations):
+    e = html.escape
+    rows = "".join(
+        f"<tr><td>{e(k)}</td><td>{e(str(v['de']['groups']))}</td><td>{v['de']['genes_tested']:,}</td><td>{v['up']}</td><td>{v['down']}</td>"
+        f"<td>{sum(n for kk, n in v['go_terms_q05'].items() if kk.startswith('BP'))}</td>"
+        f"<td>{v['gsea']['hallmark_fdr05']} → <b>{v['gsea']['hallmark_called']}</b></td>"
+        f"<td>{v['gsea']['gobp_fdr05']} → <b>{v['gsea']['gobp_called']}</b></td>"
+        f"<td>{v['permutation']['relabelings']}{' (exact)' if v['permutation']['exact'] else ''}"
+        f"{'' if v['permutation']['informative'] else ' <span class=w>too few: GSEA only</span>'}</td></tr>"
+        for k, v in summary["contrasts"].items())
+    body = "".join(f"<h2>{e(t)}</h2>" + "".join(
+        f"<figure><img src='{img(out / 'figures' / (k + '.png'))}' alt='{e(k)}'><figcaption>{e(cap)}</figcaption></figure>" for k, cap in figs)
+        for t, figs in sections)
+    nz = summary["normalization"]
+    doc = f"""<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{e(project.get('project', 'OmicsMechanism'))}: standard workflow</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>body{{font-family:system-ui,sans-serif;max-width:1200px;margin:auto;padding:16px;color:#222;line-height:1.45}}
+table{{border-collapse:collapse;width:100%;font-size:13px}}td,th{{border:1px solid #ddd;padding:4px 6px;text-align:left}}th{{background:#f3f3f3}}
+img{{max-width:100%}}figure{{margin:22px 0;border-top:1px solid #eee;padding-top:8px}}figcaption{{font-size:13px;color:#444}}.w{{color:#9a6700}}</style></head><body>
+<h1>{e(project.get('project', 'OmicsMechanism'))}: standard workflow</h1>
+<p>Normalization → DEG → GO → GSEA. Input: {val['genes']:,} genes × {val['samples']} samples ({e(val['id_namespace'])}); {nz['genes_kept']:,} genes kept after filtering. Research use only.</p>
+{''.join(f'<p class="w">Warning: {e(w)}</p>' for w in val['warnings'])}
+<h2>Summary</h2><table><tr><th>Contrast</th><th>n</th><th>Genes tested</th><th>Up</th><th>Down</th><th>GO BP terms q&lt;0.05</th>
+<th>Hallmark: GSEA q&lt;0.05 → called</th><th>GO BP: GSEA q&lt;0.05 → called</th><th>Permutation relabelings</th></tr>{rows}</table>
+<p>"Called" means the gene-permutation GSEA (q&lt;0.05) and the sample-permutation test (q&lt;0.05) agree on the set and its direction.</p>
+{body}
+<h2>Methods</h2><p>Genes with ≥10 reads in ≥3 samples were kept. Normalization: DESeq2 median-of-ratios size factors and variance-stabilizing
+transformation (PyDESeq2, blind to design). Differential expression: PyDESeq2 Wald test per contrast (design shown per contrast; paired contrasts include the
+patient term), unshrunk log2FC, Benjamini-Hochberg. IDs mapped to HGNC symbols. GO over-representation: OmicsMechanism engine.ora on MSigDB C5 GO
+BP/CC/MF v2026.2.Hs, universe = tested genes, DEGs = padj&lt;0.05 and |log2FC|≥1. GSEA: gseapy preranked on the Wald statistic, Hallmark and GO BP
+(15–500 genes, seed 7, {permutations} gene-set permutations), cross-checked by a sample-label permutation test (competitive mean-t score on VST
+expression, labels permuted within covariate strata or swapped within pairs). All reference files are pinned by SHA256. All result tables are in this folder.</p>
+<h2>Limitations</h2><ul>{''.join(f'<li>{e(x)}</li>' for x in LIMITS)}</ul></body></html>"""
+    (out / "report.html").write_text(doc, encoding="utf-8")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    for k in ("counts", "samples", "project", "refs", "output"):
+        ap.add_argument(f"--{k}", required=True)
+    ap.add_argument("--permutations", type=int, default=1000)
+    ap.add_argument("--sample-permutations", type=int, default=1000)
+    a = ap.parse_args()
+    out = Path(a.output)
+    out.mkdir(parents=True, exist_ok=False)
+    (out / "figures").mkdir()
+    project = json.loads(Path(a.project).read_text())
+    try:
+        counts, smeta, ns, warns = validate(read_table(a.counts), read_table(a.samples), project)
+    except InputError as err:
+        (out / "validation.json").write_text(json.dumps(dict(status="REJECTED", errors=str(err).split("; ")), indent=1))
+        print("REJECTED:", err)
+        sys.exit(2)
+    val = dict(status="ACCEPTED", genes=int(len(counts)), samples=int(counts.shape[1]), id_namespace=ns, warnings=warns)
+    summary, sections = run(counts, smeta, ns, warns, project, a.refs, out, a.permutations, a.sample_permutations)
+    val.update(summary)
+    (out / "summary.json").write_text(json.dumps(val, indent=1, default=float))
+    write_report(out, project, val, summary, sections, a.permutations)
+    print(json.dumps({k: dict(up=v["up"], down=v["down"], gsea=v["gsea"], perm=v["permutation"]) for k, v in summary["contrasts"].items()}, indent=1))
+
+
+if __name__ == "__main__":
+    main()

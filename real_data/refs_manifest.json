@@ -44,6 +44,27 @@
    "url": "https://raw.githubusercontent.com/ebecht/MCPcounter/master/Signatures/genes.txt",
    "license": "GPL-3 (MCPcounter R package; Becht et al. 2016)",
    "retrieved": "2026-12-08"
+  },
+  "c5.go.bp.v2026.2.Hs.symbols.gmt": {
+   "sha256": "c52dedc2e3aa722406a2a0829b29e11d22deb962714a90b763a0f8cc45c17c9e",
+   "bytes": 4225989,
+   "url": "https://data.broadinstitute.org/gsea-msigdb/msigdb/release/2026.2.Hs/c5.go.bp.v2026.2.Hs.symbols.gmt",
+   "license": "CC BY 4.0 (MSigDB v2026.2.Hs C5 GO; derived from Gene Ontology CC BY 4.0; attribution: Liberzon et al. 2011, GO Consortium)",
+   "retrieved": "2026-12-09"
+  },
+  "c5.go.cc.v2026.2.Hs.symbols.gmt": {
+   "sha256": "96f1e50b7c7779eaf5f2f17d5734dcf834b7eb26a8b0b4955dc37804ec2b364c",
+   "bytes": 765818,
+   "url": "https://data.broadinstitute.org/gsea-msigdb/msigdb/release/2026.2.Hs/c5.go.cc.v2026.2.Hs.symbols.gmt",
+   "license": "CC BY 4.0 (MSigDB v2026.2.Hs C5 GO; derived from Gene Ontology CC BY 4.0; attribution: Liberzon et al. 2011, GO Consortium)",
+   "retrieved": "2026-12-09"
+  },
+  "c5.go.mf.v2026.2.Hs.symbols.gmt": {
+   "sha256": "67c014068818cdbf2bc2ee9f450df761675de981b1c87279227281a739a3d719",
+   "bytes": 991945,
+   "url": "https://data.broadinstitute.org/gsea-msigdb/msigdb/release/2026.2.Hs/c5.go.mf.v2026.2.Hs.symbols.gmt",
+   "license": "CC BY 4.0 (MSigDB v2026.2.Hs C5 GO; derived from Gene Ontology CC BY 4.0; attribution: Liberzon et al. 2011, GO Consortium)",
+   "retrieved": "2026-12-09"
   }
  }
 }

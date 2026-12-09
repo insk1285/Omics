@@ -1,0 +1,124 @@
+{
+ "status": "ACCEPTED",
+ "genes": 60683,
+ "samples": 34,
+ "id_namespace": "Ensembl_gene",
+ "warnings": [],
+ "normalization": {
+  "genes_in": 60683,
+  "genes_kept": 18823,
+  "size_factor_range": [
+   0.7764672553256442,
+   1.329490296131942
+  ],
+  "pc_variance": [
+   0.37177505262582305,
+   0.11022338707852786
+  ]
+ },
+ "contrasts": {
+  "COVID19_vs_Healthy": {
+   "de": {
+    "n_samples": 33,
+    "groups": {
+     "Healthy": 17,
+     "COVID19": 16
+    },
+    "design": "~ sex + condition",
+    "genes_tested": 15583,
+    "genes_filtered": 45100,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "S147_nCoV001EUHM-Draw-1",
+     "S149_nCoV002EUHM-Draw-2",
+     "S150_nCoV003EUHM-Draw-1",
+     "S151_nCoV004EUHM-Draw-1",
+     "S152_nCoV006EUHM-Draw-1",
+     "S153_nCoV007EUHM-Draw-1",
+     "S154_nCoV0010EUHM-Draw-1",
+     "S155_nCOV021EUHM",
+     "S156_nCOV024EUHM-Draw-1",
+     "S157_nCOV0029EUHM",
+     "S175_nCoV024EUHM-Draw-2",
+     "S176_nCoV025EUHM-Draw-1",
+     "S177_nCoV025EUHM-Draw-2",
+     "S178_nCoV028EUHM-Draw-1",
+     "S179_nCoV033EUHM-Draw-1",
+     "S180_nCoV034EUHM-Draw-1",
+     "S061_257",
+     "S062_258",
+     "S063_259",
+     "S064_260",
+     "S065_261",
+     "S066_265",
+     "S067_270",
+     "S068_272",
+     "S069_273",
+     "S070_279",
+     "S071_280",
+     "S181_255",
+     "S182_SHXA10",
+     "S183_263",
+     "S184_SHXA18",
+     "S185_266",
+     "S186_SHXA14"
+    ]
+   },
+   "mapping": {
+    "input": 15583,
+    "unmapped": 978,
+    "collapsed_duplicates": 0,
+    "output": 14605
+   },
+   "up": 873,
+   "down": 217,
+   "go_terms_q05": {
+    "BP_down": 119,
+    "BP_up": 201,
+    "CC_down": 3,
+    "CC_up": 42,
+    "MF_down": 12,
+    "MF_up": 23
+   },
+   "gsea": {
+    "hallmark_fdr05": 26,
+    "hallmark_called": 23,
+    "gobp_fdr05": 301,
+    "gobp_called": 301
+   },
+   "permutation": {
+    "relabelings": 1000,
+    "exact": false,
+    "min_p": 0.000999000999000999,
+    "genes": 14605,
+    "informative": true
+   },
+   "top_called": [
+    {
+     "pathway": "HALLMARK_G2M_CHECKPOINT",
+     "nes": 3.0562470903879415
+    },
+    {
+     "pathway": "HALLMARK_E2F_TARGETS",
+     "nes": 2.9909474574328567
+    },
+    {
+     "pathway": "HALLMARK_OXIDATIVE_PHOSPHORYLATION",
+     "nes": 2.7647372777778676
+    },
+    {
+     "pathway": "HALLMARK_MYC_TARGETS_V1",
+     "nes": 2.558060149091093
+    },
+    {
+     "pathway": "HALLMARK_MTORC1_SIGNALING",
+     "nes": 2.469642238219223
+    },
+    {
+     "pathway": "HALLMARK_GLYCOLYSIS",
+     "nes": 2.0604506056483864
+    }
+   ]
+  }
+ }
+}

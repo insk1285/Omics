@@ -1,0 +1,321 @@
+{
+ "status": "ACCEPTED",
+ "genes": 21797,
+ "samples": 21,
+ "id_namespace": "HGNC_symbol",
+ "warnings": [],
+ "normalization": {
+  "genes_in": 21797,
+  "genes_kept": 14148,
+  "size_factor_range": [
+   0.2740345510797985,
+   3.6761756197635327
+  ],
+  "pc_variance": [
+   0.5431661043250281,
+   0.36917123585200606
+  ]
+ },
+ "contrasts": {
+  "NHBE_SARS2": {
+   "de": {
+    "n_samples": 6,
+    "groups": {
+     "Mock": 3,
+     "SARS-CoV-2": 3
+    },
+    "design": "~ condition",
+    "genes_tested": 12291,
+    "genes_filtered": 9506,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Series1_NHBE_Mock_1",
+     "Series1_NHBE_Mock_2",
+     "Series1_NHBE_Mock_3",
+     "Series1_NHBE_SARS-CoV-2_1",
+     "Series1_NHBE_SARS-CoV-2_2",
+     "Series1_NHBE_SARS-CoV-2_3"
+    ]
+   },
+   "mapping": {
+    "input": 12291,
+    "unmapped": 111,
+    "collapsed_duplicates": 4,
+    "output": 12176
+   },
+   "up": 95,
+   "down": 16,
+   "go_terms_q05": {
+    "BP_down": 11,
+    "BP_up": 373,
+    "CC_up": 8,
+    "MF_up": 18
+   },
+   "gsea": {
+    "hallmark_fdr05": 26,
+    "hallmark_called": 26,
+    "gobp_fdr05": 500,
+    "gobp_called": 500
+   },
+   "permutation": {
+    "relabelings": 20,
+    "exact": true,
+    "min_p": 0.05,
+    "genes": 12176,
+    "informative": false
+   },
+   "top_called": [
+    {
+     "pathway": "HALLMARK_TNFA_SIGNALING_VIA_NFKB",
+     "nes": 3.266524620189369
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_GAMMA_RESPONSE",
+     "nes": 3.0965612272771392
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_ALPHA_RESPONSE",
+     "nes": 2.938355322894302
+    },
+    {
+     "pathway": "HALLMARK_INFLAMMATORY_RESPONSE",
+     "nes": 2.867962130216419
+    },
+    {
+     "pathway": "HALLMARK_KRAS_SIGNALING_UP",
+     "nes": 2.668665009288779
+    },
+    {
+     "pathway": "HALLMARK_IL6_JAK_STAT3_SIGNALING",
+     "nes": 2.5726691449825476
+    }
+   ]
+  },
+  "Calu3_SARS2": {
+   "de": {
+    "n_samples": 6,
+    "groups": {
+     "Mock": 3,
+     "SARS-CoV-2": 3
+    },
+    "design": "~ condition",
+    "genes_tested": 12702,
+    "genes_filtered": 9095,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Series7_Calu3_Mock_1",
+     "Series7_Calu3_Mock_2",
+     "Series7_Calu3_Mock_3",
+     "Series7_Calu3_SARS-CoV-2_1",
+     "Series7_Calu3_SARS-CoV-2_2",
+     "Series7_Calu3_SARS-CoV-2_3"
+    ]
+   },
+   "mapping": {
+    "input": 12702,
+    "unmapped": 135,
+    "collapsed_duplicates": 5,
+    "output": 12562
+   },
+   "up": 1210,
+   "down": 651,
+   "go_terms_q05": {
+    "BP_down": 80,
+    "BP_up": 603,
+    "CC_down": 18,
+    "CC_up": 8,
+    "MF_down": 8,
+    "MF_up": 34
+   },
+   "gsea": {
+    "hallmark_fdr05": 36,
+    "hallmark_called": 36,
+    "gobp_fdr05": 1086,
+    "gobp_called": 1086
+   },
+   "permutation": {
+    "relabelings": 20,
+    "exact": true,
+    "min_p": 0.05,
+    "genes": 12562,
+    "informative": false
+   },
+   "top_called": [
+    {
+     "pathway": "HALLMARK_TNFA_SIGNALING_VIA_NFKB",
+     "nes": 3.372137130104579
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_GAMMA_RESPONSE",
+     "nes": 3.32305997830559
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_ALPHA_RESPONSE",
+     "nes": 3.273566013665626
+    },
+    {
+     "pathway": "HALLMARK_E2F_TARGETS",
+     "nes": -3.0583956388353326
+    },
+    {
+     "pathway": "HALLMARK_OXIDATIVE_PHOSPHORYLATION",
+     "nes": -3.0383589026738913
+    },
+    {
+     "pathway": "HALLMARK_INFLAMMATORY_RESPONSE",
+     "nes": 2.9751464429059697
+    }
+   ]
+  },
+  "A549ACE2_SARS2": {
+   "de": {
+    "n_samples": 6,
+    "groups": {
+     "Mock": 3,
+     "SARS-CoV-2": 3
+    },
+    "design": "~ condition",
+    "genes_tested": 11511,
+    "genes_filtered": 10286,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Series16_A549-ACE2_Mock_1",
+     "Series16_A549-ACE2_Mock_2",
+     "Series16_A549-ACE2_Mock_3",
+     "Series16_A549-ACE2_SARS-CoV-2_1",
+     "Series16_A549-ACE2_SARS-CoV-2_2",
+     "Series16_A549-ACE2_SARS-CoV-2_3"
+    ]
+   },
+   "mapping": {
+    "input": 11511,
+    "unmapped": 76,
+    "collapsed_duplicates": 3,
+    "output": 11432
+   },
+   "up": 2049,
+   "down": 1507,
+   "go_terms_q05": {
+    "BP_down": 202,
+    "BP_up": 239,
+    "CC_down": 49,
+    "CC_up": 5,
+    "MF_down": 85,
+    "MF_up": 26
+   },
+   "gsea": {
+    "hallmark_fdr05": 36,
+    "hallmark_called": 36,
+    "gobp_fdr05": 528,
+    "gobp_called": 528
+   },
+   "permutation": {
+    "relabelings": 20,
+    "exact": true,
+    "min_p": 0.05,
+    "genes": 11432,
+    "informative": false
+   },
+   "top_called": [
+    {
+     "pathway": "HALLMARK_OXIDATIVE_PHOSPHORYLATION",
+     "nes": -3.2360168202602364
+    },
+    {
+     "pathway": "HALLMARK_TNFA_SIGNALING_VIA_NFKB",
+     "nes": 3.1389935683474
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_ALPHA_RESPONSE",
+     "nes": 2.83608588088021
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_GAMMA_RESPONSE",
+     "nes": 2.8346125895141383
+    },
+    {
+     "pathway": "HALLMARK_FATTY_ACID_METABOLISM",
+     "nes": -2.6439051970949166
+    },
+    {
+     "pathway": "HALLMARK_MYC_TARGETS_V1",
+     "nes": -2.47099270455525
+    }
+   ]
+  },
+  "A549ACE2_Rux_vs_SARS2": {
+   "de": {
+    "n_samples": 6,
+    "groups": {
+     "SARS-CoV-2": 3,
+     "SARS-CoV-2_Rux": 3
+    },
+    "design": "~ condition",
+    "genes_tested": 11501,
+    "genes_filtered": 10296,
+    "sign_mismatch_dropped": 0,
+    "samples": [
+     "Series16_A549-ACE2_SARS-CoV-2_1",
+     "Series16_A549-ACE2_SARS-CoV-2_2",
+     "Series16_A549-ACE2_SARS-CoV-2_3",
+     "Series16_A549-ACE2_SARS-CoV-2_Rux_1",
+     "Series16_A549-ACE2_SARS-CoV-2_Rux_2",
+     "Series16_A549-ACE2_SARS-CoV-2_Rux_3"
+    ]
+   },
+   "mapping": {
+    "input": 11501,
+    "unmapped": 85,
+    "collapsed_duplicates": 3,
+    "output": 11413
+   },
+   "up": 12,
+   "down": 251,
+   "go_terms_q05": {
+    "BP_down": 277,
+    "BP_up": 5,
+    "CC_down": 5,
+    "MF_down": 9
+   },
+   "gsea": {
+    "hallmark_fdr05": 17,
+    "hallmark_called": 17,
+    "gobp_fdr05": 360,
+    "gobp_called": 360
+   },
+   "permutation": {
+    "relabelings": 20,
+    "exact": true,
+    "min_p": 0.05,
+    "genes": 11413,
+    "informative": false
+   },
+   "top_called": [
+    {
+     "pathway": "HALLMARK_INTERFERON_ALPHA_RESPONSE",
+     "nes": -2.876662518390723
+    },
+    {
+     "pathway": "HALLMARK_INTERFERON_GAMMA_RESPONSE",
+     "nes": -2.870775363863768
+    },
+    {
+     "pathway": "HALLMARK_COMPLEMENT",
+     "nes": -2.314576424615736
+    },
+    {
+     "pathway": "HALLMARK_IL6_JAK_STAT3_SIGNALING",
+     "nes": -2.1833720126623786
+    },
+    {
+     "pathway": "HALLMARK_INFLAMMATORY_RESPONSE",
+     "nes": -2.174919431034622
+    },
+    {
+     "pathway": "HALLMARK_TNFA_SIGNALING_VIA_NFKB",
+     "nes": -2.140928865978907
+    }
+   ]
+  }
+ }
+}

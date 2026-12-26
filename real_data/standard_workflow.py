@@ -54,8 +54,9 @@ LIMITS = [
     "With few samples per group the permutation test has a floor on its p-value (reported per contrast); "
     "below about 4 vs 4 it cannot reach significance after correction.",
     "log2 fold changes are unshrunk Wald estimates; low-count genes can have large but noisy fold changes.",
-    "Upstream regulator z-scores treat DEG targets as independent and use curated signs that may not hold in this tissue; "
-    "they are hypotheses about regulator activity, not evidence that the regulator itself changed.",
+    "Upstream regulators are hypotheses about regulator activity, not evidence that the regulator itself changed. Only "
+    "network-specific regulators (beating degree-preserving network shuffles) are worth following up; curated edge signs "
+    "may not hold in this tissue, and TFs sharing most targets (e.g. NF-κB subunits, E2F family) cannot be told apart.",
     "Literature counts are text-mined co-mentions in PubMed (PubTator3, all species). A high count does not mean the link is "
     "established, and a zero count can reflect naming or indexing gaps. Counts change as new papers are indexed.",
 ]
@@ -367,38 +368,39 @@ def perm_inputs(vst_sym, meta_c, spec):
 
 # ---------------------------------------------------------------- 5. upstream regulators
 ACT, INH = "#E07B39", "#3B7DD8"
+ACT_L, INH_L = "#F4CBB0", "#BCD2F2"
+
+
+def is_specific(reg):
+    return reg["evidence"].str.startswith("network-specific") | reg["called"]
 
 
 def fig_upstream(reg, symt, net, out, n=15, n_net=3):
     fig, (a, b) = plt.subplots(1, 2, figsize=(17, 7.5), gridspec_kw=dict(width_ratios=[1, 1.35]))
-    d = reg[(reg["overlap_q"] < 0.05) & (reg["deg_targets"] >= 4)]
-    d = d.reindex(d["activation_z"].abs().sort_values(ascending=False).index).head(n)
+    d = reg[(reg["overlap_q"] < 0.05) & (reg["deg_targets"] >= 4)].assign(spec=lambda x: is_specific(x).astype(int))
+    d = d.assign(az=d["activation_z"].abs()).sort_values(["spec", "az"], ascending=False).head(n)
     if d.empty:
         a.text(0.5, 0.5, "No regulator with overlap q < 0.05", ha="center", va="center", transform=a.transAxes)
         a.set_axis_off()
     else:
         d = d.iloc[::-1]
-        col = [ACT if z >= 2 else INH if z <= -2 else GREY for z in d["activation_z"]]
+        col = [(ACT if sp else ACT_L) if z >= 2 else (INH if sp else INH_L) if z <= -2 else GREY
+               for z, sp in zip(d["activation_z"], d["spec"])]
         y = np.arange(len(d))
-        a.barh(y, d["activation_z"], color=col, edgecolor=["k" if c else "none" for c in d["called"]], linewidth=1.2,
-               hatch=None)
-        for yi, (z, bf) in enumerate(zip(d["activation_z"], d["bias_flag"])):
-            if bf:
-                a.barh(yi, z, color="none", edgecolor="w", hatch="///", linewidth=0)
+        a.barh(y, d["activation_z"], color=col, edgecolor=["k" if c else "none" for c in d["called"]], linewidth=1.2)
         a.set_yticks(y, [f"{r} ({k} DEG targets, q{'' if q < 1e-3 else '='}{fq(q)})" for r, k, q in zip(d["regulator"], d["deg_targets"], d["overlap_q"])], fontsize=8)
         for v in (-2, 2):
             a.axvline(v, ls="--", c="k", lw=0.6)
         a.axvline(0, c="k", lw=0.5)
-        a.set_xlabel("Activation z-score (IPA method, CollecTRI signs); hatched = not robust to the up/down DEG imbalance")
-    a.set_title("A  Upstream regulators (overlap q < 0.05, top 15 by |z|)", fontsize=10, loc="left")
+        a.set_xlabel("Activation z-score (IPA method, CollecTRI signs)")
+    a.set_title("A  Upstream regulators: dark = network-specific, pale = not specific (top 15)", fontsize=10, loc="left")
 
-    top = reg[reg["state"] != ""]
-    top = top[top["overlap_q"] < 0.05]
+    top = reg[(reg["state"] != "") & (reg["overlap_q"] < 0.05) & is_specific(reg)]
     top = top.reindex(top["activation_z"].abs().sort_values(ascending=False).index).head(n_net)
     b.set_axis_off()
-    b.set_title("B  Network: top predicted regulators and their DEG targets", fontsize=10, loc="left")
+    b.set_title("B  Network: top network-specific regulators and their DEG targets", fontsize=10, loc="left")
     if top.empty:
-        b.text(0.5, 0.5, "No regulator with a predicted state (|z| ≥ 2, q < 0.05)", ha="center", va="center", transform=b.transAxes)
+        b.text(0.5, 0.5, "No network-specific regulator with a predicted state", ha="center", va="center", transform=b.transAxes)
     else:
         lfc = symt.drop_duplicates("gene_id").set_index("gene_id")["log2fc"]
         edges, owner = [], {}
@@ -509,14 +511,15 @@ def lit_table_html(lit, contexts):
 
 def reg_table_html(reg, n=15):
     e = html.escape
-    d = reg[reg["overlap_q"] < 0.05].head(n)
+    d = reg[reg["overlap_q"] < 0.05].assign(spec=lambda x: is_specific(x).astype(int))
+    d = d.assign(az=d["activation_z"].abs()).sort_values(["spec", "az"], ascending=False).head(n)
     if d.empty:
         return "<p>No regulator with overlap q &lt; 0.05.</p>"
     head = ("<tr><th>Regulator</th><th>Predicted state</th><th>Activation z</th><th>Overlap q</th><th>DEG targets (consistent)</th>"
-            "<th>Bias-corrected z</th><th>Permutation q</th><th>Evidence</th><th>Regulator's own log2FC</th><th>Targets up</th><th>Targets down</th></tr>")
+            "<th>Bias-corrected z</th><th>Network-null q (overlap / z)</th><th>Permutation q</th><th>Evidence</th><th>Regulator's own log2FC</th><th>Targets up</th><th>Targets down</th></tr>")
     rows = "".join(
         f"<tr><td><b>{e(r['regulator'])}</b></td><td>{e(r['state'])}</td><td>{r['activation_z']:.2f}</td><td>{fq(r['overlap_q'])}</td>"
-        f"<td>{r['deg_targets']} ({r['consistent']})</td><td>{r['z_bias_corrected']:.2f}{' <span class=w>bias</span>' if r['bias_flag'] else ''}</td><td>{'' if pd.isna(r['perm_padj']) else fq(r['perm_padj'])}</td><td>{e(r['evidence'])}</td>"
+        f"<td>{r['deg_targets']} ({r['consistent']})</td><td>{r['z_bias_corrected']:.2f}</td><td>{fq(r['degnull_overlap_q'])} / {fq(r['degnull_z_q'])}</td><td>{'' if pd.isna(r['perm_padj']) else fq(r['perm_padj'])}</td><td>{e(r['evidence'])}</td>"
         f"<td>{'' if pd.isna(r['regulator_log2fc']) else format(r['regulator_log2fc'], '.2f')}</td>"
         f"<td class=s>{e(r['targets_up'])}</td><td class=s>{e(r['targets_down'])}</td></tr>" for _, r in d.iterrows())
     return f"<div class=tw><table class=lit>{head}{rows}</table></div>"
@@ -586,10 +589,11 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
         pd.concat([hm, bp]).to_csv(out / f"04_{cid}.gsea.tsv", sep="\t", index=False)
         fig_gsea(symt, hm, bp, hallmark, figs / f"04_{cid}_GSEA.png", informative=informative)
 
-        reg = upstream.add_permutation(upstream.upstream(symt, collectri), pres["collectri"], informative)
+        reg0 = upstream.upstream(symt, collectri)
+        reg = upstream.add_permutation(upstream.degree_null(reg0, symt, collectri), pres["collectri"], informative)
         reg.to_csv(out / f"05_{cid}.upstream.tsv", sep="\t", index=False)
         fig_upstream(reg, symt, collectri, figs / f"05_{cid}_upstream.png")
-        pred = reg[(reg["state"] != "") & (reg["overlap_q"] < 0.05)]
+        pred = reg[(reg["state"] != "") & (reg["overlap_q"] < 0.05) & is_specific(reg)]
         pred = pred.reindex(pred["activation_z"].abs().sort_values(ascending=False).index)
 
         lit_items, lit_info = [], None
@@ -619,6 +623,7 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
                       gobp_fdr05=int((bp["fdr"] < 0.05).sum()), gobp_called=int(bp["called"].sum())),
             permutation=pinfo,
             upstream=dict(tested=int(len(reg)), overlap_q05=int((reg["overlap_q"] < 0.05).sum()),
+                          predicted_any=int(((reg["state"] != "") & (reg["overlap_q"] < 0.05)).sum()),
                           activated=sorted(pred.loc[pred["activation_z"] > 0, "regulator"].head(10)),
                           inhibited=sorted(pred.loc[pred["activation_z"] < 0, "regulator"].head(10)),
                           called=sorted(reg.loc[reg["called"], "regulator"])),
@@ -638,10 +643,13 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
                                f"(GSEA q<0.05 and permutation q<0.05, same direction). {floor} C–E: running enrichment score for the top Hallmark sets."),
             (f"05_{cid}_upstream", "Upstream regulator analysis (IPA-style) on CollecTRI signed TF→target edges. Overlap q: hypergeometric enrichment "
                                    "of the TF's targets among DEGs (BH). Activation z = Σ sign(edge)·sign(log2FC) / √N over DEG targets; "
-                                   "|z| ≥ 2 with ≥ 4 DEG targets gives a predicted state (orange = activated, blue = inhibited). Hatched bars: "
-                                   f"after correcting for the share of up-regulated DEGs ({(reg['deg_fraction_up'].iloc[0] if len(reg) else 0.5):.0%} here, IPA bias term) "
-                                   "|z| falls below 2, so the call may reflect the overall imbalance. A black outline means the sample-permutation footprint "
-                                   "test agrees (q<0.05, same sign). A prediction says the expression changes fit what that regulator's activity would do; "
+                                   "|z| ≥ 2 with ≥ 4 DEG targets gives a predicted state (orange = activated, blue = inhibited). Dark bars are network-specific: "
+                                   "the TF beats 5,000 degree-preserving network shuffles on both overlap and z (BH q<0.05), i.e. it is not predicted merely "
+                                   "because DEGs are genes that many TFs regulate or because most DEGs move one way "
+                                   f"({(reg['deg_fraction_up'].iloc[0] if len(reg) else 0.5):.0%} of DEGs are up here). Pale bars fail that test; in null "
+                                   "calibration the plain IPA call predicted as many regulators on shuffled networks as on the real one. A black outline means "
+                                   "the sample-permutation footprint test also agrees (q<0.05, same sign). The network shows network-specific regulators only. "
+                                   "A prediction says the expression changes fit what that regulator's activity would do; "
                                    "it does not show that the regulator changed."),
             ("__html__", reg_table_html(reg)),
         ] + lit_items))

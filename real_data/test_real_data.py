@@ -297,6 +297,33 @@ class TestUpstream(unittest.TestCase):
         exp = (10 * (1 - mu)) / np.sqrt(10 * (1 - mu ** 2))
         self.assertAlmostEqual(r.loc["TFA", "z_bias_corrected"], exp)
 
+    def test_degree_null_separates_specific_from_hub_tfs(self):
+        # 400 genes; 40 "hub" genes are targets of 30 popular TFs and are mostly DEG (up);
+        # TFS's own 8 targets are low-degree genes that are DEG; TFH's targets are only hubs.
+        rng = np.random.default_rng(3)
+        genes = [f"G{i}" for i in range(400)]
+        lfc = np.zeros(400)
+        lfc[:30] = 2.0                 # hubs 0-29 up (hubs 30-39 unchanged)
+        lfc[100:108] = 2.0             # TFS-specific targets up
+        padj = np.where(lfc != 0, 1e-4, 0.5)
+        symt = pd.DataFrame(dict(gene_id=genes, log2fc=lfc, padj=padj))
+        rows = [(f"POP{j}", f"G{i}", 1.0) for j in range(30) for i in rng.choice(40, 20, replace=False)]
+        rows += [("TFH", f"G{i}", 1.0) for i in range(0, 40, 2)]
+        rows += [("TFS", f"G{i}", 1.0) for i in range(100, 108)] + [("TFS", f"G{i}", 1.0) for i in range(200, 204)]
+        rows += [(f"BG{j}", f"G{i}", 1.0) for j in range(20) for i in rng.choice(np.arange(100, 400), 10, replace=False)]
+        net = pd.DataFrame(rows, columns=["source", "target", "weight"]).drop_duplicates(["source", "target"])
+        r = self.up.upstream(symt, net)
+        self.assertEqual(r.set_index("regulator").loc["TFH", "state"], "Activated")   # plain IPA call fires on the hub TF
+        d = self.up.degree_null(r, symt, net, n=2000).set_index("regulator")
+        self.assertLess(d.loc["TFS", "degnull_z_q"], 0.05)
+        self.assertLess(d.loc["TFS", "degnull_overlap_q"], 0.05)
+        self.assertGreater(d.loc["TFH", "degnull_overlap_q"], 0.05)
+        perm = pd.DataFrame(dict(source=d.index, score=1.0, perm_p=0.01, perm_padj=0.01))
+        ev = self.up.add_permutation(d.reset_index(), perm, True).set_index("regulator")
+        self.assertTrue(ev.loc["TFS", "called"])
+        self.assertFalse(ev.loc["TFH", "called"])
+        self.assertTrue(ev.loc["TFH", "evidence"].startswith("not specific"))
+
     def test_edge_pin(self):
         rows = [("A", "B", "1", "0"), ("A", "C", "0", "1")]
         self.assertEqual(self.up.edges_digest(rows), self.up.edges_digest(sorted(rows)))

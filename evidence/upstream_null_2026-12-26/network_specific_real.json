@@ -1,0 +1,305 @@
+{
+ "A549ACE2_Rux_vs_SARS2": {
+  "predicted_plain_ipa": 60,
+  "network_specific": 12,
+  "specific": [
+   {
+    "regulator": "IRF1",
+    "state": "Inhibited",
+    "z": -5.75,
+    "deg_targets": 37,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "STAT1",
+    "state": "Inhibited",
+    "z": -6.49,
+    "deg_targets": 46,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "IRF2",
+    "state": "Inhibited",
+    "z": -4.12,
+    "deg_targets": 17,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "IRF9",
+    "state": "Inhibited",
+    "z": -3.32,
+    "deg_targets": 11,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "STAT2",
+    "state": "Inhibited",
+    "z": -3.21,
+    "deg_targets": 14,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "IRF3",
+    "state": "Inhibited",
+    "z": -3.5,
+    "deg_targets": 16,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "IRF7",
+    "state": "Inhibited",
+    "z": -2.53,
+    "deg_targets": 10,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "STAT3",
+    "state": "Inhibited",
+    "z": -5.01,
+    "deg_targets": 29,
+    "degnull_z_q": 0.0125
+   },
+   {
+    "regulator": "IRF8",
+    "state": "Inhibited",
+    "z": -3.32,
+    "deg_targets": 11,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "SIN3A",
+    "state": "Inhibited",
+    "z": -2.24,
+    "deg_targets": 5,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "CREB5",
+    "state": "Inhibited",
+    "z": -2.24,
+    "deg_targets": 5,
+    "degnull_z_q": 0.0028
+   },
+   {
+    "regulator": "IRF4",
+    "state": "Inhibited",
+    "z": -2.65,
+    "deg_targets": 7,
+    "degnull_z_q": 0.0207
+   }
+  ]
+ },
+ "A549ACE2_SARS2": {
+  "predicted_plain_ipa": 68,
+  "network_specific": 0,
+  "specific": []
+ },
+ "Calu3_SARS2": {
+  "predicted_plain_ipa": 181,
+  "network_specific": 10,
+  "specific": [
+   {
+    "regulator": "RELA",
+    "state": "Activated",
+    "z": 11.17,
+    "deg_targets": 229,
+    "degnull_z_q": 0.007
+   },
+   {
+    "regulator": "NFKB1",
+    "state": "Activated",
+    "z": 10.78,
+    "deg_targets": 223,
+    "degnull_z_q": 0.007
+   },
+   {
+    "regulator": "STAT1",
+    "state": "Activated",
+    "z": 8.78,
+    "deg_targets": 96,
+    "degnull_z_q": 0.007
+   },
+   {
+    "regulator": "IRF1",
+    "state": "Activated",
+    "z": 6.43,
+    "deg_targets": 63,
+    "degnull_z_q": 0.0096
+   },
+   {
+    "regulator": "IRF9",
+    "state": "Activated",
+    "z": 3.36,
+    "deg_targets": 15,
+    "degnull_z_q": 0.007
+   },
+   {
+    "regulator": "IRF2",
+    "state": "Activated",
+    "z": 4.31,
+    "deg_targets": 26,
+    "degnull_z_q": 0.0174
+   },
+   {
+    "regulator": "IRF3",
+    "state": "Activated",
+    "z": 5.29,
+    "deg_targets": 28,
+    "degnull_z_q": 0.007
+   },
+   {
+    "regulator": "IRF4",
+    "state": "Activated",
+    "z": 4.26,
+    "deg_targets": 22,
+    "degnull_z_q": 0.0096
+   },
+   {
+    "regulator": "STAT2",
+    "state": "Activated",
+    "z": 4.47,
+    "deg_targets": 20,
+    "degnull_z_q": 0.007
+   },
+   {
+    "regulator": "IRF7",
+    "state": "Activated",
+    "z": 3.61,
+    "deg_targets": 13,
+    "degnull_z_q": 0.007
+   }
+  ]
+ },
+ "NHBE_SARS2": {
+  "predicted_plain_ipa": 76,
+  "network_specific": 7,
+  "specific": [
+   {
+    "regulator": "STAT1",
+    "state": "Activated",
+    "z": 4.58,
+    "deg_targets": 21,
+    "degnull_z_q": 0.0105
+   },
+   {
+    "regulator": "CEBPG",
+    "state": "Activated",
+    "z": 3.5,
+    "deg_targets": 16,
+    "degnull_z_q": 0.0157
+   },
+   {
+    "regulator": "STAT3",
+    "state": "Activated",
+    "z": 4.38,
+    "deg_targets": 23,
+    "degnull_z_q": 0.0432
+   },
+   {
+    "regulator": "CEBPD",
+    "state": "Activated",
+    "z": 3.32,
+    "deg_targets": 11,
+    "degnull_z_q": 0.0105
+   },
+   {
+    "regulator": "HSF1",
+    "state": "Activated",
+    "z": 3.46,
+    "deg_targets": 12,
+    "degnull_z_q": 0.0105
+   },
+   {
+    "regulator": "ELF3",
+    "state": "Activated",
+    "z": 2.45,
+    "deg_targets": 6,
+    "degnull_z_q": 0.0188
+   },
+   {
+    "regulator": "NR4A3",
+    "state": "Activated",
+    "z": 2.24,
+    "deg_targets": 5,
+    "degnull_z_q": 0.0209
+   }
+  ]
+ },
+ "COVID19_vs_Healthy": {
+  "predicted_plain_ipa": 95,
+  "network_specific": 8,
+  "specific": [
+   {
+    "regulator": "E2F4",
+    "state": "Activated",
+    "z": 6.86,
+    "deg_targets": 47,
+    "degnull_z_q": 0.0174
+   },
+   {
+    "regulator": "E2F1",
+    "state": "Activated",
+    "z": 6.1,
+    "deg_targets": 62,
+    "degnull_z_q": 0.0278
+   },
+   {
+    "regulator": "E2F3",
+    "state": "Activated",
+    "z": 4.49,
+    "deg_targets": 24,
+    "degnull_z_q": 0.0174
+   },
+   {
+    "regulator": "E2F2",
+    "state": "Activated",
+    "z": 4.47,
+    "deg_targets": 20,
+    "degnull_z_q": 0.0174
+   },
+   {
+    "regulator": "GATA1",
+    "state": "Activated",
+    "z": 4.54,
+    "deg_targets": 28,
+    "degnull_z_q": 0.0199
+   },
+   {
+    "regulator": "FLI1",
+    "state": "Activated",
+    "z": 4.26,
+    "deg_targets": 22,
+    "degnull_z_q": 0.0199
+   },
+   {
+    "regulator": "BCL11A",
+    "state": "Activated",
+    "z": 2.45,
+    "deg_targets": 6,
+    "degnull_z_q": 0.0174
+   },
+   {
+    "regulator": "KMT2E",
+    "state": "Activated",
+    "z": 2.0,
+    "deg_targets": 4,
+    "degnull_z_q": 0.0199
+   }
+  ]
+ },
+ "OnPre_PD": {
+  "predicted_plain_ipa": 0,
+  "network_specific": 0,
+  "specific": []
+ },
+ "OnPre_PRCR": {
+  "predicted_plain_ipa": 8,
+  "network_specific": 0,
+  "specific": []
+ },
+ "Pre_PRCR_vs_PD": {
+  "predicted_plain_ipa": 1,
+  "network_specific": 0,
+  "specific": []
+ }
+}

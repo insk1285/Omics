@@ -1,0 +1,33 @@
+{
+ "method": "degree_null (n=5000, seed 1000+i) on 20 degree-preserving shuffled CollecTRI networks (seed 99) per contrast; every call is false",
+ "results": {
+  "COVID19_vs_Healthy": {
+   "fake_networks": 20,
+   "plain_ipa_predicted_mean": 82.5,
+   "network_specific_mean": 0.0,
+   "network_specific_max": 0.0,
+   "fraction_raw_z_p_below_005": 0.065
+  },
+  "NHBE_SARS2": {
+   "fake_networks": 20,
+   "plain_ipa_predicted_mean": 57.95,
+   "network_specific_mean": 0.0,
+   "network_specific_max": 0.0,
+   "fraction_raw_z_p_below_005": 0.071
+  },
+  "Calu3_SARS2": {
+   "fake_networks": 20,
+   "plain_ipa_predicted_mean": 169.8,
+   "network_specific_mean": 0.0,
+   "network_specific_max": 0.0,
+   "fraction_raw_z_p_below_005": 0.068
+  },
+  "A549ACE2_Rux_vs_SARS2": {
+   "fake_networks": 20,
+   "plain_ipa_predicted_mean": 74.2,
+   "network_specific_mean": 0.0,
+   "network_specific_max": 0.0,
+   "fraction_raw_z_p_below_005": 0.081
+  }
+ }
+}

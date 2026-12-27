@@ -131,7 +131,8 @@ def permutation_scores(expr, group, nets, covars=None, strata=None, pairs=None, 
     covars = pd.DataFrame(index=expr.columns) if covars is None else covars
     if pairs is not None:
         covars = pd.DataFrame({"pair": np.asarray(pairs)}, index=expr.columns)
-    mats = {k: weight_matrix(list(expr.index), v, min_n, max_n) for k, v in nets.items()}
+    per = lambda x, k: x.get(k) if isinstance(x, dict) else x  # noqa: E731  (min_n / max_n may be per net)
+    mats = {k: weight_matrix(list(expr.index), v, per(min_n, k), per(max_n, k)) for k, v in nets.items()}
     sc = lambda k, t: mats[k][1] @ (t - t.mean() if k in center else t)  # noqa: E731
     obs_t = ols_t(Y, design(group, covars), -1)
     obs = {k: sc(k, obs_t) for k in mats}

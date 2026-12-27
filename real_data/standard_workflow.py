@@ -627,7 +627,7 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
                             understudied=sorted(ok.loc[ok["understudied"].astype(bool), "gene"]), retrieved=literature.retrieved(),
                             api_calls=pubtator.calls, failed=int((lit["status"] != "ok").sum()),
                             tags={k: int(v) for k, v in ok["tag"].value_counts().items()} if ctx else {},
-                            service_error=pubtator.last_error if pubtator.consecutive_failures >= literature.MAX_CONSECUTIVE_FAILURES else "")
+                            service_error=pubtator.last_error if pubtator.down else "")
             ctxs = ", ".join(f"{c['term']} (PubTator3 {c['concept']} {c['query']})" for c in ctx) or "none given (article counts are overall)"
             miss = ""
             if lit_info["failed"]:

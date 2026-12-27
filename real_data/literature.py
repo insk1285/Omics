@@ -43,10 +43,36 @@ class BudgetExceeded(Exception):
 
 
 class ServiceDown(Exception):
-    """PubTator3 failed several requests in a row (outage); remaining lookups are skipped, not retried."""
+    """PubTator3 failed several requests in a row on one endpoint, or said it is under maintenance;
+    remaining lookups are skipped, not retried."""
 
 
 MAX_CONSECUTIVE_FAILURES = 6
+# PubTator3 answers HTTP 400 with this detail while its database is being rebuilt (seen 2026-12-27)
+MAINTENANCE_HINTS = ("try again later", "updating the database")
+
+
+class RequestFailed(LookupError):
+    """A PubTator3 request failed after retries; `code` is the HTTP status, or None for network errors."""
+
+    def __init__(self, text, code=None):
+        super().__init__(text)
+        self.code = code
+
+    def client_side(self):
+        """HTTP 4xx for this one query (not an outage or maintenance)."""
+        return self.code is not None and 400 <= self.code < 500
+
+
+def http_error_text(e):
+    """'HTTP 400: <detail from the JSON body>' or 'HTTP 503'."""
+    detail = ""
+    try:
+        body = e.read().decode("utf-8", "replace")
+        detail = str(json.loads(body).get("detail", "")) if body.strip().startswith("{") else ""
+    except Exception:
+        pass
+    return f"HTTP {e.code}: {detail[:160]}" if detail else f"HTTP {e.code}"
 
 
 class PubTator:
@@ -58,7 +84,8 @@ class PubTator:
         self.calls = self.errors = 0
         self.lock = threading.Lock()
         self.deadline = time.monotonic() + budget if budget else None
-        self.consecutive_failures = 0
+        self.failures = {}   # endpoint -> consecutive failed requests; a success elsewhere does not reset it
+        self.down = False
         self.last_error = ""
 
     def _http(self, url):
@@ -72,17 +99,22 @@ class PubTator:
             return self.cache[url]
         if self.deadline and time.monotonic() > self.deadline:
             raise BudgetExceeded()
-        if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+        if self.down:
             raise ServiceDown(self.last_error)
         try:
             data = self._fetch(url)
         except Exception as e:
+            text = http_error_text(e) if isinstance(e, urllib.error.HTTPError) else type(e).__name__
             with self.lock:
-                self.consecutive_failures += 1
-                self.last_error = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
-            raise
+                self.failures[path] = self.failures.get(path, 0) + 1
+                self.last_error = text
+                if self.failures[path] >= MAX_CONSECUTIVE_FAILURES or any(h in text.lower() for h in MAINTENANCE_HINTS):
+                    self.down = True
+            if self.down:
+                raise ServiceDown(text) from e
+            raise RequestFailed(text, getattr(e, "code", None)) from e
         with self.lock:
-            self.consecutive_failures = 0
+            self.failures[path] = 0
         self.cache[url] = data
         return data
 
@@ -147,15 +179,19 @@ class PubTator:
             return []
         try:
             d = self.get("/relations", e1=e1, e2=e2) or []
-        except urllib.error.HTTPError:
-            return []
+        except RequestFailed as e:   # 4xx: PubTator3 rejects this pair; outages still fail the gene
+            if e.client_side():
+                return []
+            raise
         return [(r["type"], int(r.get("publications", 0))) for r in d]
 
     def top_diseases(self, e1, n=3):
         try:
             d = self.get("/relations", e1=e1, type="associate", e2="DISEASE") or []
-        except urllib.error.HTTPError:
-            return []
+        except RequestFailed as e:
+            if e.client_side():
+                return []
+            raise
         d = sorted(d, key=lambda r: -int(r.get("publications", 0)))
         out = []
         for r in d:
@@ -215,7 +251,7 @@ def tag_genes(genes, entrez, contexts, client, workers=4):
         except ServiceDown as e:
             row["status"] = f"skipped: PubTator3 unavailable ({e})"
         except Exception as e:  # network or API failure: keep the gene, record why
-            row["status"] = f"lookup failed: {type(e).__name__}"
+            row["status"] = f"lookup failed: {e}" if isinstance(e, RequestFailed) else f"lookup failed: {type(e).__name__}"
             client.errors += 1
         return row
 

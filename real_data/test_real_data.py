@@ -431,3 +431,38 @@ class TestLiteratureRobustness(unittest.TestCase):
         self.assertEqual(ctx[0]["concept"], "text (entity lookup failed)")
         self.assertTrue(df["status"].str.startswith("skipped: PubTator3 unavailable (HTTP 503)").sum() >= 15)
         self.assertLess(len(calls), 4 * (literature.MAX_CONSECUTIVE_FAILURES + 1))
+
+    def test_maintenance_on_search_only(self):
+        """2026-12-27: autocomplete worked while search and relations answered HTTP 400 'updating the Database'.
+        Successes on one endpoint must not hide failures on another, and the reason reaches the report."""
+        import io
+        import literature
+        import urllib.error
+        calls = []
+
+        def opener(url):
+            calls.append(url)
+            if "/entity/autocomplete/" in url:
+                q = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["query"][0]
+                return [dict(_id=f"@GENE_{q}", name=q, db_id="1", match=f"Matched on name <m>{q}</m>")]
+            body = io.BytesIO(b'{"detail":"We are currently updating the Database. Please try again later"}')
+            raise urllib.error.HTTPError(url, 400, "Bad Request", None, body)
+        c = literature.PubTator(rate=1000, opener=opener)
+        genes = pd.DataFrame(dict(gene=[f"G{i}" for i in range(20)], role="DEG up", log2FC=1.0, padj=0.01))
+        df, _ = literature.tag_genes(genes, {}, [], c, workers=1)
+        self.assertTrue(c.down)
+        self.assertIn("updating the Database", c.last_error)
+        self.assertTrue(df["status"].str.startswith("skipped: PubTator3 unavailable (HTTP 400: We are currently").all())
+        self.assertLess(len(calls), 5)
+
+    def test_one_rejected_relation_query_is_not_an_outage(self):
+        import literature
+        import urllib.error
+
+        def opener(url):
+            if "/relations" in url:
+                raise urllib.error.HTTPError(url, 400, "Bad Request", None, None)
+            return [] if "/entity/" in url else dict(count=7, results=[])
+        c = literature.PubTator(rate=1000, opener=opener)
+        self.assertEqual(c.relations("@GENE_A", "@DISEASE_B"), [])
+        self.assertFalse(c.down)

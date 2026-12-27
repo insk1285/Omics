@@ -20,6 +20,7 @@ on disk, and the retrieval date is recorded. Network failures are reported per g
 stop the analysis.
 """
 import json
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -41,6 +42,13 @@ class BudgetExceeded(Exception):
     """The run's literature time budget is used up; remaining genes are reported as skipped."""
 
 
+class ServiceDown(Exception):
+    """PubTator3 failed several requests in a row (outage); remaining lookups are skipped, not retried."""
+
+
+MAX_CONSECUTIVE_FAILURES = 6
+
+
 class PubTator:
     def __init__(self, cache=None, rate=3.0, timeout=25, opener=None, budget=None):
         self.cache_path = Path(cache) if cache else None
@@ -50,6 +58,8 @@ class PubTator:
         self.calls = self.errors = 0
         self.lock = threading.Lock()
         self.deadline = time.monotonic() + budget if budget else None
+        self.consecutive_failures = 0
+        self.last_error = ""
 
     def _http(self, url):
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -62,6 +72,21 @@ class PubTator:
             return self.cache[url]
         if self.deadline and time.monotonic() > self.deadline:
             raise BudgetExceeded()
+        if self.consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+            raise ServiceDown(self.last_error)
+        try:
+            data = self._fetch(url)
+        except Exception as e:
+            with self.lock:
+                self.consecutive_failures += 1
+                self.last_error = f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else type(e).__name__
+            raise
+        with self.lock:
+            self.consecutive_failures = 0
+        self.cache[url] = data
+        return data
+
+    def _fetch(self, url):
         for attempt in range(4):
             with self.lock:   # requests start at most `rate` per second, across threads
                 wait = self.last + self.gap - time.monotonic()
@@ -70,9 +95,7 @@ class PubTator:
                 self.last = time.monotonic()
                 self.calls += 1
             try:
-                data = self.opener(url)
-                self.cache[url] = data
-                return data
+                return self.opener(url)
             except urllib.error.HTTPError as e:
                 if e.code not in (429, 500, 502, 503, 504) or attempt == 3:
                     raise
@@ -98,14 +121,18 @@ class PubTator:
 
     def context_entity(self, term):
         """A context term becomes the best PubTator3 entity (disease, chemical, species, cell line), or stays free text."""
+        failed = 0
         for concept in ("disease", "chemical", "species", "cell_line"):
             try:
                 res = self.get("/entity/autocomplete/", query=term, concept=concept, limit=5) or []
             except Exception:
+                failed += 1
                 continue
             for r in res:
-                if r.get("name", "").lower() == term.lower() or term.lower() in r.get("match", "").lower().replace("<m>", "").replace("</m>", ""):
+                if r.get("name", "").lower() == term.lower() or term.lower() in matched_terms(r.get("match", "")):
                     return dict(term=term, query=r["_id"], name=r.get("name", term), concept=concept)
+        if failed == 4:
+            return dict(term=term, query=f'"{term}"', name=term, concept="text (entity lookup failed)")
         return dict(term=term, query=f'"{term}"', name=term, concept="text")
 
     # ---- counts and articles
@@ -135,6 +162,14 @@ class PubTator:
             other = r["source"] if r["source"] != e1 else r["target"]
             out.append((other.replace("@DISEASE_", "").replace("_", " "), int(r.get("publications", 0))))
         return out[:n]
+
+
+def matched_terms(match):
+    """Full name or synonym that autocomplete matched, e.g. 'Matched on synonyms <m>lung cancer</m>' -> {'lung cancer'}.
+    A partial highlight ('<m>Lung</m> Neoplasms') is not a match for 'lung'."""
+    text = re.sub(r"^Matched on \w+\s*", "", match or "")
+    full = re.sub(r"</?m>", "", text).strip().lower()
+    return {full} if full else set()
 
 
 def tag(n_ctx, rel_pubs):
@@ -177,6 +212,8 @@ def tag_genes(genes, entrez, contexts, client, workers=4):
             row["status"] = "ok"
         except BudgetExceeded:
             row["status"] = "skipped: literature time limit reached"
+        except ServiceDown as e:
+            row["status"] = f"skipped: PubTator3 unavailable ({e})"
         except Exception as e:  # network or API failure: keep the gene, record why
             row["status"] = f"lookup failed: {type(e).__name__}"
             client.errors += 1

@@ -401,3 +401,33 @@ class TestLiteratureBudget(unittest.TestCase):
         df, _ = literature.tag_genes(pd.DataFrame(dict(gene=["A", "B"], role="DEG up", log2FC=[1.0, 2.0], padj=[0.01, 0.01])),
                                      {}, [], c)
         self.assertTrue((df["status"] == "skipped: literature time limit reached").all())
+
+
+class TestLiteratureRobustness(unittest.TestCase):
+    def test_partial_highlight_is_not_a_match(self):
+        import literature
+        self.assertEqual(literature.matched_terms("Matched on name <m>Lung</m> Neoplasms"), {"lung neoplasms"})
+        self.assertIn("covid-19", literature.matched_terms("Matched on name <m>COVID-19</m>"))
+        c = literature.PubTator(rate=1000, opener=lambda url: [dict(_id="@DISEASE_Lung_Neoplasms", name="Lung Neoplasms",
+                                                                     match="Matched on name <m>Lung</m> Neoplasms")])
+        self.assertEqual(c.context_entity("lung")["concept"], "text")
+
+    def test_outage_stops_after_a_few_failures(self):
+        import literature
+        import urllib.error
+        calls = []
+
+        def down(url):
+            calls.append(url)
+            raise urllib.error.HTTPError(url, 503, "no healthy upstream", None, None)
+        orig = literature.time.sleep
+        literature.time.sleep = lambda s: None
+        try:
+            c = literature.PubTator(rate=1000, opener=down)
+            genes = pd.DataFrame(dict(gene=[f"G{i}" for i in range(20)], role="DEG up", log2FC=1.0, padj=0.01))
+            df, ctx = literature.tag_genes(genes, {}, ["COVID-19"], c, workers=1)
+        finally:
+            literature.time.sleep = orig
+        self.assertEqual(ctx[0]["concept"], "text (entity lookup failed)")
+        self.assertTrue(df["status"].str.startswith("skipped: PubTator3 unavailable (HTTP 503)").sum() >= 15)
+        self.assertLess(len(calls), 4 * (literature.MAX_CONSECUTIVE_FAILURES + 1))

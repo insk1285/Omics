@@ -626,13 +626,19 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
                             not_yet_reported=sorted(ok.loc[ok["tag"] == "not yet reported in context", "gene"]) if ctx else [],
                             understudied=sorted(ok.loc[ok["understudied"].astype(bool), "gene"]), retrieved=literature.retrieved(),
                             api_calls=pubtator.calls, failed=int((lit["status"] != "ok").sum()),
-                            tags={k: int(v) for k, v in ok["tag"].value_counts().items()} if ctx else {})
+                            tags={k: int(v) for k, v in ok["tag"].value_counts().items()} if ctx else {},
+                            service_error=pubtator.last_error if pubtator.consecutive_failures >= literature.MAX_CONSECUTIVE_FAILURES else "")
             ctxs = ", ".join(f"{c['term']} (PubTator3 {c['concept']} {c['query']})" for c in ctx) or "none given (article counts are overall)"
+            miss = ""
+            if lit_info["failed"]:
+                miss = (f" {lit_info['failed']} of {lit_info['genes']} genes could not be looked up"
+                        + (f" because PubTator3 was unavailable ({lit_info['service_error']})" if lit_info["service_error"] else "")
+                        + "; run the job again later to fill them in.")
             lit_items = [
                 (f"06_{cid}_literature", f"Literature tagging (PubTator3, retrieved {lit_info['retrieved']}) of the top 25 up and 25 down DEGs and the "
                                          f"predicted upstream regulators. Context: {ctxs}. Hollow points: fewer than 50 articles overall; ringed points: PubTator3 extracted a "
                                          "relation between the gene and the context from ≥3 articles (others are co-mentions, often gene lists in full text). "
-                                         "Counts are text-mined co-mentions: they show how much has been written, not whether the link is true."),
+                                         "Counts are text-mined co-mentions: they show how much has been written, not whether the link is true." + miss),
                 ("__html__", lit_table_html(lit, ctx))]
 
         go_sig = ora[(ora["padj"] < 0.05) & (ora["direction"] != "all")].groupby(["ontology", "direction"]).size()

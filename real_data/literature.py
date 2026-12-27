@@ -37,14 +37,19 @@ REL_MIN, UNDERSTUDIED = 3, 50
 MAX_CONTEXTS = 3
 
 
+class BudgetExceeded(Exception):
+    """The run's literature time budget is used up; remaining genes are reported as skipped."""
+
+
 class PubTator:
-    def __init__(self, cache=None, rate=3.0, timeout=25, opener=None):
+    def __init__(self, cache=None, rate=3.0, timeout=25, opener=None, budget=None):
         self.cache_path = Path(cache) if cache else None
         self.cache = json.loads(self.cache_path.read_text()) if self.cache_path and self.cache_path.exists() else {}
         self.gap, self.timeout, self.last = 1.0 / rate, timeout, 0.0
         self.opener = opener or self._http
         self.calls = self.errors = 0
         self.lock = threading.Lock()
+        self.deadline = time.monotonic() + budget if budget else None
 
     def _http(self, url):
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
@@ -55,6 +60,8 @@ class PubTator:
         url = f"{API}{path}?" + urllib.parse.urlencode(params)
         if url in self.cache:
             return self.cache[url]
+        if self.deadline and time.monotonic() > self.deadline:
+            raise BudgetExceeded()
         for attempt in range(4):
             with self.lock:   # requests start at most `rate` per second, across threads
                 wait = self.last + self.gap - time.monotonic()
@@ -168,6 +175,8 @@ def tag_genes(genes, entrez, contexts, client, workers=4):
             row["understudied"] = total < UNDERSTUDIED
             row["articles"] = arts
             row["status"] = "ok"
+        except BudgetExceeded:
+            row["status"] = "skipped: literature time limit reached"
         except Exception as e:  # network or API failure: keep the gene, record why
             row["status"] = f"lookup failed: {type(e).__name__}"
             client.errors += 1

@@ -391,3 +391,13 @@ class TestLiterature(unittest.TestCase):
         finally:
             literature.time.sleep = orig
         self.assertTrue(df.loc[0, "status"].startswith("lookup failed"))
+
+
+class TestLiteratureBudget(unittest.TestCase):
+    def test_budget_marks_rest_as_skipped(self):
+        import literature
+        c = literature.PubTator(rate=1000, opener=lambda url: [] if "autocomplete" in url else {"count": 1, "results": []},
+                                budget=1e-9)
+        df, _ = literature.tag_genes(pd.DataFrame(dict(gene=["A", "B"], role="DEG up", log2FC=[1.0, 2.0], padj=[0.01, 0.01])),
+                                     {}, [], c)
+        self.assertTrue((df["status"] == "skipped: literature time limit reached").all())

@@ -509,18 +509,36 @@ def lit_table_html(lit, contexts):
     return f"<div class=tw><table class=lit>{head}{''.join(rows)}</table></div>"
 
 
-def reg_table_html(reg, n=15):
+def reg_lit_cell(lit, gene):
+    if lit is None:
+        return ""
+    r = lit[lit["gene"] == gene]
+    if r.empty:
+        return "<span class=s>not tagged (not network-specific)</span>"
+    r = r.iloc[0]
+    if r.get("status") != "ok":
+        return f"<span class=w>{html.escape(str(r.get('status')))}</span>"
+    pc = r.get("papers_context")
+    if pc is None or pd.isna(pc):
+        return f"{int(r['papers_total']):,} articles"
+    rel = ", ".join(str(r[c]) for c in r.index if str(c).startswith("relations_") and isinstance(r[c], str) and r[c])
+    return f"{int(pc):,} with context{'; ' + html.escape(rel) if rel else ''} · <b>{html.escape(str(r['tag']))}</b>"
+
+
+def reg_table_html(reg, lit=None, n=15):
     e = html.escape
     d = reg[reg["overlap_q"] < 0.05].assign(spec=lambda x: is_specific(x).astype(int))
     d = d.assign(az=d["activation_z"].abs()).sort_values(["spec", "az"], ascending=False).head(n)
     if d.empty:
         return "<p>No regulator with overlap q &lt; 0.05.</p>"
     head = ("<tr><th>Regulator</th><th>Predicted state</th><th>Activation z</th><th>Overlap q</th><th>DEG targets (consistent)</th>"
-            "<th>Bias-corrected z</th><th>Network-null q (overlap / z)</th><th>Permutation q</th><th>Evidence</th><th>Regulator's own log2FC</th><th>Targets up</th><th>Targets down</th></tr>")
+            "<th>Bias-corrected z</th><th>Network-null q (overlap / z)</th><th>Permutation q</th><th>Evidence</th><th>Regulator's own log2FC</th>"
+            + ("<th>Literature (PubTator3)</th>" if lit is not None else "") + "<th>Targets up</th><th>Targets down</th></tr>")
     rows = "".join(
         f"<tr><td><b>{e(r['regulator'])}</b></td><td>{e(r['state'])}</td><td>{r['activation_z']:.2f}</td><td>{fq(r['overlap_q'])}</td>"
         f"<td>{r['deg_targets']} ({r['consistent']})</td><td>{r['z_bias_corrected']:.2f}</td><td>{fq(r['degnull_overlap_q'])} / {fq(r['degnull_z_q'])}</td><td>{'' if pd.isna(r['perm_padj']) else fq(r['perm_padj'])}</td><td>{e(r['evidence'])}</td>"
         f"<td>{'' if pd.isna(r['regulator_log2fc']) else format(r['regulator_log2fc'], '.2f')}</td>"
+        + (f"<td class=s>{reg_lit_cell(lit, r['regulator'])}</td>" if lit is not None else "") +
         f"<td class=s>{e(r['targets_up'])}</td><td class=s>{e(r['targets_down'])}</td></tr>" for _, r in d.iterrows())
     return f"<div class=tw><table class=lit>{head}{rows}</table></div>"
 
@@ -596,17 +614,19 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
         pred = reg[(reg["state"] != "") & (reg["overlap_q"] < 0.05) & is_specific(reg)]
         pred = pred.reindex(pred["activation_z"].abs().sort_values(ascending=False).index)
 
-        lit_items, lit_info = [], None
+        lit_items, lit_info, lit_df = [], None, None
         if pubtator is not None:
             lit, ctx = literature.tag_genes(literature.select_genes(symt, pred), entrez, contexts, pubtator)
             pubtator.save()
             literature.to_tsv(lit, out / f"06_{cid}.literature.tsv")
+            lit_df = lit
             fig_literature(lit, ctx, figs / f"06_{cid}_literature.png")
             ok = lit[lit["status"] == "ok"]
             lit_info = dict(genes=int(len(lit)), found=int(len(ok)), contexts=[dict(term=c["term"], entity=c["query"], concept=c["concept"]) for c in ctx],
                             not_yet_reported=sorted(ok.loc[ok["tag"] == "not yet reported in context", "gene"]) if ctx else [],
                             understudied=sorted(ok.loc[ok["understudied"].astype(bool), "gene"]), retrieved=literature.retrieved(),
-                            api_calls=pubtator.calls, failed=int((lit["status"] != "ok").sum()))
+                            api_calls=pubtator.calls, failed=int((lit["status"] != "ok").sum()),
+                            tags={k: int(v) for k, v in ok["tag"].value_counts().items()} if ctx else {})
             ctxs = ", ".join(f"{c['term']} (PubTator3 {c['concept']} {c['query']})" for c in ctx) or "none given (article counts are overall)"
             lit_items = [
                 (f"06_{cid}_literature", f"Literature tagging (PubTator3, retrieved {lit_info['retrieved']}) of the top 25 up and 25 down DEGs and the "
@@ -651,9 +671,20 @@ def run(counts, smeta, ns, warns, project, refs, out, permutations=1000, n_mc=10
                                    "the sample-permutation footprint test also agrees (q<0.05, same sign). The network shows network-specific regulators only. "
                                    "A prediction says the expression changes fit what that regulator's activity would do; "
                                    "it does not show that the regulator changed."),
-            ("__html__", reg_table_html(reg)),
+            ("__html__", reg_table_html(reg, lit_df)),
         ] + lit_items))
     return summary, sections
+
+
+def lit_summary(li):
+    if not li:
+        return "off"
+    if not li.get("contexts"):
+        return f"{li['found']} of {li['genes']} genes (no context terms)"
+    t = li.get("tags", {})
+    s = (f"{t.get('relation reported in context', 0)} relation · {t.get('co-mentioned only', 0)} co-mentioned · "
+         f"{t.get('not yet reported in context', 0)} not yet reported")
+    return s + (f" <span class=w>({li['failed']} not looked up)</span>" if li.get("failed") else "")
 
 
 def write_report(out, project, val, summary, sections, permutations):
@@ -664,7 +695,10 @@ def write_report(out, project, val, summary, sections, permutations):
         f"<td>{v['gsea']['hallmark_fdr05']} → <b>{v['gsea']['hallmark_called']}</b></td>"
         f"<td>{v['gsea']['gobp_fdr05']} → <b>{v['gsea']['gobp_called']}</b></td>"
         f"<td>{v['permutation']['relabelings']}{' (exact)' if v['permutation']['exact'] else ''}"
-        f"{'' if v['permutation']['informative'] else ' <span class=w>too few: GSEA only</span>'}</td></tr>"
+        f"{'' if v['permutation']['informative'] else ' <span class=w>too few: GSEA only</span>'}</td>"
+        f"<td>{v['upstream'].get('predicted_any', 0)} → <b>{len(v['upstream']['activated']) + len(v['upstream']['inhibited'])}</b>"
+        f"{(': ' + e(', '.join((v['upstream']['activated'] + v['upstream']['inhibited'])[:6]))) if v['upstream']['activated'] or v['upstream']['inhibited'] else ''}</td>"
+        f"<td>{lit_summary(v.get('literature'))}</td></tr>"
         for k, v in summary["contrasts"].items())
     body = "".join(f"<h2>{e(t)}</h2>" + "".join(
         cap if k == "__html__" else
@@ -680,8 +714,10 @@ img{{max-width:100%}}figure{{margin:22px 0;border-top:1px solid #eee;padding-top
 <p>Normalization → DEG → GO → GSEA → upstream regulators → literature tagging. Input: {val['genes']:,} genes × {val['samples']} samples ({e(val['id_namespace'])}); {nz['genes_kept']:,} genes kept after filtering. Research use only.</p>
 {''.join(f'<p class="w">Warning: {e(w)}</p>' for w in val['warnings'])}
 <h2>Summary</h2><table><tr><th>Contrast</th><th>n</th><th>Genes tested</th><th>Up</th><th>Down</th><th>GO BP terms q&lt;0.05</th>
-<th>Hallmark: GSEA q&lt;0.05 → called</th><th>GO BP: GSEA q&lt;0.05 → called</th><th>Permutation relabelings</th></tr>{rows}</table>
-<p>"Called" means the gene-permutation GSEA (q&lt;0.05) and the sample-permutation test (q&lt;0.05) agree on the set and its direction.</p>
+<th>Hallmark: GSEA q&lt;0.05 → called</th><th>GO BP: GSEA q&lt;0.05 → called</th><th>Permutation relabelings</th>
+<th>Regulators: predicted → network-specific</th><th>Literature tags</th></tr>{rows}</table>
+<p>"Called" means the gene-permutation GSEA (q&lt;0.05) and the sample-permutation test (q&lt;0.05) agree on the set and its direction.
+"Network-specific" regulators beat degree-preserving network shuffles on both target overlap and activation z.</p>
 {body}
 <h2>Methods</h2><p>Genes with ≥10 reads in ≥3 samples were kept. Normalization: DESeq2 median-of-ratios size factors and variance-stabilizing
 transformation (PyDESeq2, blind to design). Differential expression: PyDESeq2 Wald test per contrast (design shown per contrast; paired contrasts include the
@@ -690,7 +726,8 @@ BP/CC/MF v2026.2.Hs, universe = tested genes, DEGs = padj&lt;0.05 and |log2FC|�
 (15–500 genes, seed 7, {permutations} gene-set permutations), cross-checked by a sample-label permutation test (competitive mean-t score on VST
 expression, labels permuted within covariate strata or swapped within pairs). Upstream regulators: CollecTRI (Müller-Dott et al. 2023, via OmniPath,
 pinned by a hash of its signed edges) TF→target edges among tested genes, hypergeometric overlap with DEGs (BH), IPA activation z-score over DEG targets,
-and the same sample-permutation test on the signed footprint score. Literature: PubTator3 (Wei et al. 2024) gene entities matched by NCBI Gene ID,
+a degree-preserving network null (5,000 relabelings of DEG labels and signs among genes with similar numbers of regulating TFs; empirical overlap and
+z p-values, BH; both q&lt;0.05 = network-specific) and the same sample-permutation test on the signed footprint score. Literature: PubTator3 (Wei et al. 2024) gene entities matched by NCBI Gene ID,
 article counts for the gene alone and with each context entity, PubTator3 relation types and disease associations, ≤3 requests/s, cached; the retrieval
 date is in summary.json. All other reference files are pinned by SHA256. All result tables are in this folder.</p>
 <h2>Limitations</h2><ul>{''.join(f'<li>{e(x)}</li>' for x in LIMITS)}</ul></body></html>"""
@@ -705,6 +742,8 @@ def main():
     ap.add_argument("--sample-permutations", type=int, default=1000)
     ap.add_argument("--no-literature", action="store_true", help="skip PubTator3 literature tagging (offline runs)")
     ap.add_argument("--literature-cache", help="JSON cache for PubTator3 responses")
+    ap.add_argument("--literature-budget", type=float, default=1200,
+                    help="seconds of PubTator3 lookups for the whole run; genes left over are reported as skipped")
     a = ap.parse_args()
     out = Path(a.output)
     out.mkdir(parents=True, exist_ok=False)
@@ -717,7 +756,7 @@ def main():
         print("REJECTED:", err)
         sys.exit(2)
     val = dict(status="ACCEPTED", genes=int(len(counts)), samples=int(counts.shape[1]), id_namespace=ns, warnings=warns)
-    client = None if a.no_literature or project.get("literature") is False else literature.PubTator(cache=a.literature_cache)
+    client = None if a.no_literature or project.get("literature") is False else literature.PubTator(cache=a.literature_cache, budget=a.literature_budget)
     summary, sections = run(counts, smeta, ns, warns, project, a.refs, out, a.permutations, a.sample_permutations, client)
     val.update(summary)
     (out / "summary.json").write_text(json.dumps(val, indent=1, default=float))
